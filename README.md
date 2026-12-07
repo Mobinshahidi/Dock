@@ -32,6 +32,7 @@
 
 ### Core Experience
 - **DreamService** — registers as your system screensaver; activates automatically while charging
+- **Interactive swipe pages** — the screensaver accepts touch: swipe left/right between Widgets, Photos and Clock, double-tap to exit
 - **6 distinct clock styles** — Default, Bubble, Neon, Gradient, Mono, Outline — each with its own personality
 - **Per-style color pickers** — hex input + RGB sliders for granular control
 - **Live settings preview** — see your clock style and color changes instantly without leaving settings
@@ -139,14 +140,16 @@ Dock/
 ├── app/
 │   ├── src/main/
 │   │   ├── java/com/nousresearch/dock/
-│   │   │   ├── dream/           # DockDreamService + AnimatedClockView
+│   │   │   ├── dream/           # DockDreamService + AnimatedClockView + pages/
 │   │   │   ├── settings/        # SettingsActivity + ClockStylePreviewPreference
 │   │   │   ├── slideshow/       # PhotoSlideshowManager — crossfade engine
 │   │   │   └── widget/          # WidgetHostManager — AppWidgetHost integration
 │   │   ├── res/
 │   │   │   ├── layout/
-│   │   │   │   ├── dream_dock.xml
-│   │   │   │   └── dream_dock_land.xml
+│   │   │   │   ├── dream_dock.xml        # root: ViewPager2 + battery overlay
+│   │   │   │   ├── page_clock.xml        # + layout-land variants
+│   │   │   │   ├── page_photos.xml
+│   │   │   │   └── page_widgets.xml
 │   │   │   ├── xml/
 │   │   │   │   ├── dream_config.xml
 │   │   │   │   └── settings_preferences.xml
@@ -165,6 +168,12 @@ Dock/
 ├── gradle.properties
 └── LICENSE
 ```
+
+---
+
+## Acknowledgements
+
+The interactive dream and swipeable-pages idea comes from [Perch](https://github.com/sharkusmanch/perch) — a fork of Dock by [@sharkusmanch](https://github.com/sharkusmanch) that made the charging screensaver touchable, split it into swipable pages, and added the lock-screen widget guard. Huge thanks for the inspiration and the reference implementation.
 
 ---
 

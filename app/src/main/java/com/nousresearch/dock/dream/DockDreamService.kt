@@ -22,12 +22,17 @@ import android.view.LayoutInflater
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.preference.PreferenceManager
+import androidx.viewpager2.widget.ViewPager2
 import com.nousresearch.dock.R
+import com.nousresearch.dock.dream.pages.ClockPage
+import com.nousresearch.dock.dream.pages.DreamPage
+import com.nousresearch.dock.dream.pages.PhotosPage
+import com.nousresearch.dock.dream.pages.ViewListAdapter
+import com.nousresearch.dock.dream.pages.WidgetsPage
 import com.nousresearch.dock.slideshow.PhotoSlideshowManager
 import com.nousresearch.dock.widget.WidgetHostManager
 import java.util.Calendar
@@ -36,33 +41,32 @@ import kotlin.math.sqrt
 /**
  * Dock dream service — the charging screensaver.
  *
- * Phase 1: Shows a large clock + date on the custom dark background.
- * Phase 2: Reads slideshow_enabled and widgets_enabled toggles from
- *          SharedPreferences and shows/hides the respective modules.
- * Phase 3: Integrates PhotoSlideshowManager for photo background with crossfade.
- * Phase 4: Integrates WidgetHostManager for live widgets.
+ * Three full-screen pages swiped sideways: Widgets, Photos, Clock.
+ * The dream is interactive so swipes reach the pages; a double-tap on the
+ * Photos or Clock page wakes the device.
  *
  * The system handles auto-launch when charging (user selects Dock
  * in Settings → Display → Screen saver → While charging).
+ *
+ * Interactive paging idea ported from sharkusmanch/perch (fork of Dock).
  */
 class DockDreamService : DreamService() {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var rootLayout: ConstraintLayout
 
-    // Slideshow views
-    private lateinit var slideshowFront: ImageView
-    private lateinit var slideshowBack: ImageView
-    private lateinit var scrimOverlay: View
+    private var root: DreamRootLayout? = null
+    private var pager: ViewPager2? = null
+    private var pages: List<DreamPage> = emptyList()
+    private var clockPage: ClockPage? = null
+    private var dreaming = false
 
-    // Widget views
-    private lateinit var widgetRail: LinearLayout
+    // Battery overlay (lives on the root, above the pager, so it does not move with swipes)
+    private lateinit var batteryStatus: TextView
 
-    // Clock views
+    // Clock views — live on the Clock page
     private lateinit var clockContainer: LinearLayout
     private lateinit var clockDisplay: AnimatedClockView
     private lateinit var dateDisplay: android.widget.TextClock
-    private lateinit var batteryStatus: TextView
 
     // Battery receiver
     private var batteryReceiver: BroadcastReceiver? = null
@@ -90,7 +94,8 @@ class DockDreamService : DreamService() {
             val now = System.currentTimeMillis()
             if (now - lastShakeTriggerMs < 250) return
             lastShakeTriggerMs = now
-            if (::clockDisplay.isInitialized) {
+            // Only worth wobbling when the clock page is the one showing.
+            if (pager?.currentItem == PAGE_CLOCK && ::clockDisplay.isInitialized) {
                 val g = SensorManager.GRAVITY_EARTH
                 clockDisplay.onShake(x / g, y / g)
             }
@@ -102,66 +107,82 @@ class DockDreamService : DreamService() {
     private lateinit var slideshowManager: PhotoSlideshowManager
     private lateinit var widgetHostManager: WidgetHostManager
 
+    private val pageCallback = object : ViewPager2.OnPageChangeCallback() {
+        private var current = -1
+
+        override fun onPageSelected(position: Int) {
+            if (position == current) return
+            pages.getOrNull(current)?.pause()
+            pages.getOrNull(position)?.resume()
+            current = position
+            prefs.edit().putInt(KEY_LAST_PAGE, position).apply()
+        }
+
+        fun reset() {
+            current = -1
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        setInteractive(false)
+        // Interactive so swipes reach the pager; exit is a double-tap
+        // (see DreamRootLayout) on the Photos / Clock pages.
+        setInteractive(true)
         setFullscreen(true)
         setScreenBright(false)
         applySystemUiFlags()
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        setupContentView()
+        buildContent(currentPhysicalOrientation())
     }
 
     /**
      * Called when the device orientation changes while the dream is
-     * running (e.g. user rotates the phone).  Tears down the view tree
-     * and rebuilds it against the correct layout-land / layout resource.
+     * running (e.g. user rotates the phone). Tears down the pages and
+     * rebuilds them for the new orientation.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
 
         // The system can deliver this before onAttachedToWindow() has ever
-        // run (initial dream-window launch).  At that point there is no view
-        // tree or managers to rebuild, and windowManager may still be null.
-        if (!::widgetHostManager.isInitialized) return
+        // run (initial dream-window launch), or after the dream window has
+        // gone. There is nothing to rebuild then.
+        if (root == null || window == null) return
 
-        widgetHostManager.stop()
-        slideshowManager.stop()
-        clockDisplay.stop()
-
+        if (dreaming) stopPages()
         // newConfig is the system's authoritative orientation for this
         // genuine rotation event — no need to re-derive via windowManager.
-        setupContentView(newConfig.orientation)
-        loadModuleStates()
-        applyClockPosition()
-        applyClockCustomization()
-        clockDisplay.start()
-        registerBatteryReceiver()
-        startSlideshowIfEnabled()
-        widgetHostManager.start()
+        buildContent(newConfig.orientation)
+        if (dreaming) {
+            pages.forEach { it.attach() }
+            loadModuleStates()
+            applyClockPosition()
+            applyClockCustomization()
+            registerBatteryReceiver()
+            startPages()
+        }
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        dreaming = true
+        // Managers need their views before the module toggles run.
+        pages.forEach { it.attach() }
         loadModuleStates()
         applyClockPosition()
         applyClockCustomization()
         registerSensor()
-        clockDisplay.start()
         registerBatteryReceiver()
-        startSlideshowIfEnabled()
-        widgetHostManager.start()
         startDimScheduler()
+        startPages()
     }
 
     override fun onDreamingStopped() {
         super.onDreamingStopped()
-        clockDisplay.stop()
+        dreaming = false
+        stopPages()
         unregisterSensor()
         unregisterBatteryReceiver()
-        slideshowManager.stop()
-        widgetHostManager.stop()
         stopDimScheduler()
     }
 
@@ -191,8 +212,11 @@ class DockDreamService : DreamService() {
         }
     }
 
-    /** Inflates the correct layout based on physical rotation and sets up all views. */
-    private fun setupContentView(forceOrientation: Int? = null) {
+    /**
+     * Inflates the root (pager + battery overlay) and builds the three pages
+     * against the layout matching [forceOrientation] (or the physical one).
+     */
+    private fun buildContent(forceOrientation: Int? = null) {
         val actualOrientation = forceOrientation ?: currentPhysicalOrientation()
         val displayContext = if (resources.configuration.orientation != actualOrientation) {
             val config = Configuration(resources.configuration).apply {
@@ -206,24 +230,53 @@ class DockDreamService : DreamService() {
         val view = LayoutInflater.from(displayContext).inflate(R.layout.dream_dock, null)
         setContentView(view)
 
-        rootLayout = findViewById(R.id.dream_root)
-        slideshowFront = findViewById(R.id.slideshow_front)
-        slideshowBack = findViewById(R.id.slideshow_back)
-        scrimOverlay = findViewById(R.id.scrim_overlay)
-        widgetRail = findViewById(R.id.widget_rail)
-        clockContainer = findViewById(R.id.clock_container)
-        clockDisplay = findViewById(R.id.clock_display)
-        dateDisplay = findViewById(R.id.date_display)
+        root = findViewById(R.id.dream_root)
+        val pager = findViewById<ViewPager2>(R.id.dream_pager)
+        this.pager = pager
         batteryStatus = findViewById(R.id.battery_status)
 
-        slideshowManager = PhotoSlideshowManager.getInstance(this)
-        slideshowManager.init(slideshowFront, slideshowBack, scrimOverlay)
+        val isLandscape = actualOrientation == Configuration.ORIENTATION_LANDSCAPE
+        pages = listOf(
+            WidgetsPage(displayContext, isLandscape),
+            PhotosPage(displayContext),
+            ClockPage(displayContext)
+        )
+        clockPage = pages[PAGE_CLOCK] as ClockPage
+        clockContainer = clockPage!!.clockContainer
+        clockDisplay = clockPage!!.clockDisplay
+        dateDisplay = clockPage!!.dateDisplay
 
+        slideshowManager = PhotoSlideshowManager.getInstance(this)
         widgetHostManager = WidgetHostManager.getInstance(this)
-        widgetHostManager.init(widgetRail, actualOrientation == Configuration.ORIENTATION_LANDSCAPE)
+
+        pager.adapter = ViewListAdapter(pages.map { it.view })
+        // Keep every page alive so a swipe never rebuilds widgets or photos.
+        pager.offscreenPageLimit = pages.size - 1
+
+        // Widgets handle their own taps, so the exit gesture is left off that page.
+        root?.onDoubleTap = { if (pager.currentItem != PAGE_WIDGETS) wakeUp() }
 
         applyBackgroundColor()
         applyBrightnessOverride()
+    }
+
+    private fun startPages() {
+        val pager = pager ?: return
+        val last = prefs.getInt(KEY_LAST_PAGE, PAGE_CLOCK).coerceIn(0, pages.size - 1)
+        pager.setCurrentItem(last, false)
+        pageCallback.reset()
+        pager.registerOnPageChangeCallback(pageCallback)
+        // Registering does not report the page already showing.
+        pageCallback.onPageSelected(last)
+    }
+
+    private fun stopPages() {
+        pager?.unregisterOnPageChangeCallback(pageCallback)
+        pageCallback.reset()
+        pages.forEach {
+            it.pause()
+            it.detach()
+        }
     }
 
     // ------------------------------------------------------------------
@@ -403,7 +456,7 @@ class DockDreamService : DreamService() {
                 12f * batteryPct / 100f)
         }
 
-        // Slideshow
+        // Slideshow (the page starts it when it becomes visible)
         slideshowManager.setEnabled(slideshowEnabled)
         if (slideshowEnabled) {
             loadPersistedPhotoUris()
@@ -446,7 +499,7 @@ class DockDreamService : DreamService() {
 
     private fun registerSensor() {
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
-        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
+        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELERometer)?.let { accel ->
             // UI delay: fast enough to catch a shake impulse, still light on power
             // (the wobble animation itself is driven by the view, not the sensor).
             sensorManager?.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
@@ -457,12 +510,6 @@ class DockDreamService : DreamService() {
         sensorManager?.also {
             try { it.unregisterListener(shakeListener) } catch (_: Exception) {}
             sensorManager = null
-        }
-    }
-
-    private fun startSlideshowIfEnabled() {
-        if (slideshowManager.isEnabled()) {
-            slideshowManager.start()
         }
     }
 
@@ -502,7 +549,7 @@ class DockDreamService : DreamService() {
     private fun applyBackgroundColor() {
         val useOled = prefs.getBoolean(getString(R.string.pref_key_oled_mode), false)
         val color = if (useOled) Color.BLACK else getColor(R.color.bg_dark)
-        rootLayout.setBackgroundColor(color)
+        root?.setBackgroundColor(color)
     }
 
     private fun applyBrightnessOverride() {
@@ -557,5 +604,11 @@ class DockDreamService : DreamService() {
 
     private fun stopDimScheduler() {
         dimHandler.removeCallbacks(dimRunnable)
+    }
+
+    private companion object {
+        const val PAGE_WIDGETS = 0
+        const val PAGE_CLOCK = 2
+        const val KEY_LAST_PAGE = "dream_last_page"
     }
 }

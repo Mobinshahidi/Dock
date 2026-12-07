@@ -86,4 +86,7 @@ dependencies {
     // Glide for image loading (slideshow)
     implementation("com.github.bumptech.glide:glide:4.16.0")
     kapt("com.github.bumptech.glide:compiler:4.16.0")
+
+    // Swipeable dream pages (Widgets / Photos / Clock)
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
 }

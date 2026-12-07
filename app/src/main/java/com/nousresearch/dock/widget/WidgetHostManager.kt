@@ -284,7 +284,7 @@ class WidgetHostManager private constructor(
                 if (isLandscape) lp.bottomMargin = spacingPx
                 else lp.marginEnd = spacingPx
             }
-            val slotContainer = FrameLayout(context).apply {
+            val slotContainer = WidgetSlotLayout(context).apply {
                 layoutParams = lp
                 setBackgroundResource(R.drawable.widget_slot_background)
                 clipToOutline = true
