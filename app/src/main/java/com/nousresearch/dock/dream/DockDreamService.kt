@@ -499,7 +499,7 @@ class DockDreamService : DreamService() {
 
     private fun registerSensor() {
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
-        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELERometer)?.let { accel ->
+        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
             // UI delay: fast enough to catch a shake impulse, still light on power
             // (the wobble animation itself is driven by the view, not the sensor).
             sensorManager?.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
