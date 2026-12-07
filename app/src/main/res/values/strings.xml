@@ -191,6 +191,25 @@
     <string name="section_about">About</string>
     <string name="about_license">Open source — Apache 2.0</string>
     <string name="about_repo">github.com/Mobinshahidi/Dock</string>
+
+    <!-- Updates -->
+    <string name="section_updates">Updates</string>
+    <string name="update_check_title">Check for updates</string>
+    <string name="update_summary_idle">Tap to check for a new release</string>
+    <string name="update_summary_checking">Checking…</string>
+    <string name="update_summary_current">Dock %1$s — you\'re up to date</string>
+    <string name="update_summary_available">Dock %1$s available — tap to update</string>
+    <string name="update_summary_failed">Couldn\'t check — tap to retry</string>
+    <string name="update_auto_title">Check automatically</string>
+    <string name="update_auto_summary">Check GitHub when Settings opens, at most once a day. Sends nothing but the request itself.</string>
+    <string name="update_dialog_title">Dock %1$s available</string>
+    <string name="update_dialog_default_notes">See the release page for details.</string>
+    <string name="update_downloading_title">Downloading update…</string>
+    <string name="update_permission_needed">Allow Dock to install updates, then tap Update again</string>
+    <string name="update_download_failed">Download failed — try again</string>
+    <string name="update_install_failed">Couldn\'t open the installer</string>
+    <string name="update_notification_title">Dock update available</string>
+    <string name="update_notification_text">Version %1$s is ready to install</string>
     <string name="pref_key_widget_rail_height">widget_rail_height</string>
     <string name="pref_widget_rail_height_title">Widget rail height</string>
     <string

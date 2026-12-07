@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A native Android screensaver (DreamService) that transforms your charging phone into a sleek, customizable bedside display.</b><br>
-  Inspired by iOS StandBy, but with its own <i>original minimal/futuristic identity</i> — zero ads, zero tracking, zero network.
+  Inspired by iOS StandBy, but with its own <i>original minimal/futuristic identity</i> — zero ads, zero tracking; the only network use is the update check.
 </p>
 
 ---
@@ -33,6 +33,7 @@
 ### Core Experience
 - **DreamService** — registers as your system screensaver; activates automatically while charging
 - **Interactive swipe pages** — the screensaver accepts touch: swipe left/right between Widgets, Photos and Clock, double-tap to exit
+- **Built-in updater** — Settings checks GitHub Releases for new versions and installs them through the system installer
 - **6 distinct clock styles** — Default, Bubble, Neon, Gradient, Mono, Outline — each with its own personality
 - **Per-style color pickers** — hex input + RGB sliders for granular control
 - **Live settings preview** — see your clock style and color changes instantly without leaving settings
@@ -76,7 +77,7 @@
 - **Settings theme** — light, dark, or follow system
 
 ### Privacy First
-- **Zero network calls** — no internet permission
+- **One network call, nothing more** — Settings optionally checks GitHub Releases for updates; no identifiers, no version and no device info are ever sent
 - **No analytics, telemetry, or ads** — fully open source
 - **No storage permission** — uses Android's system photo picker
 - **No location** — your position stays on your device
@@ -106,8 +107,8 @@
 | **Android** | 8.0+ (API 26) — `minSdk 26` for stable `AppWidgetHost` |
 | **Target** | Android 14 (API 34) |
 | **Compatibility** | GrapheneOS, stock AOSP, and most custom ROMs |
-| **Permissions** | None required for core usage; photo picker uses system UI |
-| **Network** | Not needed — the app makes zero network calls |
+| **Permissions** | `INTERNET` (update check only), `REQUEST_INSTALL_PACKAGES` (in-app updater), `POST_NOTIFICATIONS` (update notice on Android 13+, optional) |
+| **Network** | Only the update check against `api.github.com` — no identifiers sent; everything else works offline |
 
 ---
 
@@ -143,6 +144,7 @@ Dock/
 │   │   │   ├── dream/           # DockDreamService + AnimatedClockView + pages/
 │   │   │   ├── settings/        # SettingsActivity + ClockStylePreviewPreference
 │   │   │   ├── slideshow/       # PhotoSlideshowManager — crossfade engine
+│   │   │   ├── update/          # UpdateChecker — GitHub Releases check + APK install
 │   │   │   └── widget/          # WidgetHostManager — AppWidgetHost integration
 │   │   ├── res/
 │   │   │   ├── layout/

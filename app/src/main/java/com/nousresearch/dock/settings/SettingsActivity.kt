@@ -1,6 +1,10 @@
 package com.nousresearch.dock.settings
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ClipData
@@ -10,11 +14,13 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.graphics.Rect
 import android.view.View
+import android.widget.ProgressBar
 import android.widget.Toast
 import android.graphics.Color
 import android.provider.Settings
@@ -22,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.app.NotificationCompat
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -31,7 +38,9 @@ import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.nousresearch.dock.R
 import com.nousresearch.dock.slideshow.PhotoSlideshowManager
+import com.nousresearch.dock.update.UpdateChecker
 import com.nousresearch.dock.widget.WidgetHostManager
+import java.io.File
 
 /**
  * Dock settings activity.
@@ -112,6 +121,14 @@ class SettingsActivity : AppCompatActivity() {
         private var pendingWidgetSlot = -1
         private var pendingWidgetId = -1
         private var pendingWidgetProvider: ComponentName? = null
+
+        // ===== Updates =====
+        private var cachedRelease: UpdateChecker.Release? = null
+        private var pendingInstallFile: File? = null
+        private var updateDownloading = false
+
+        private val notifPermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
         private val pickFontLauncher =
             registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -565,6 +582,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 true
             }
+
+            // Updates — status row, manual check, throttled auto-check
+            setupUpdates(prefs)
         }
 
         override fun onResume() {
@@ -572,6 +592,15 @@ class SettingsActivity : AppCompatActivity() {
             PreferenceManager.getDefaultSharedPreferences(requireContext())
                 .registerOnSharedPreferenceChangeListener(prefChangeListener)
             findPreference<ClockStylePreviewPreference>("clock_style_preview")?.startPreview()
+
+            // Returning from the "install unknown apps" screen: continue the install.
+            pendingInstallFile?.let { apk ->
+                val ctx = context ?: return@let
+                if (Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()) {
+                    pendingInstallFile = null
+                    startInstall(apk)
+                }
+            }
         }
 
         override fun onPause() {
@@ -579,6 +608,213 @@ class SettingsActivity : AppCompatActivity() {
             PreferenceManager.getDefaultSharedPreferences(requireContext())
                 .unregisterOnSharedPreferenceChangeListener(prefChangeListener)
             findPreference<ClockStylePreviewPreference>("clock_style_preview")?.stopPreview()
+        }
+
+        // ------------------------------------------------------------------
+        // Updates
+        // ------------------------------------------------------------------
+
+        private fun setupUpdates(prefs: SharedPreferences) {
+            val statusPref = findPreference<Preference>("update_status") ?: return
+
+            // Show the last known state without touching the network.
+            val cached = loadCachedRelease(prefs)
+            cachedRelease = cached
+            when {
+                cached == null -> statusPref.summary = getString(R.string.update_summary_idle)
+                isNewerThanCurrent(cached) -> applyAvailableStatus(statusPref, cached)
+                else -> statusPref.summary = upToDateSummary()
+            }
+
+            statusPref.setOnPreferenceClickListener {
+                val rel = cachedRelease
+                if (rel != null && isNewerThanCurrent(rel)) {
+                    showUpdateDialog(rel)
+                } else {
+                    runUpdateCheck(manual = true)
+                }
+                true
+            }
+
+            // Auto-check: at most once per 24h, only when Settings opens.
+            if (prefs.getBoolean("update_auto_check", true)) {
+                val last = prefs.getLong("update_last_check_ms", 0L)
+                if (System.currentTimeMillis() - last > UPDATE_CHECK_INTERVAL_MS) {
+                    runUpdateCheck(manual = false)
+                }
+            }
+
+            maybeAskNotificationPermission()
+        }
+
+        private fun isNewerThanCurrent(rel: UpdateChecker.Release): Boolean {
+            val ctx = context ?: return false
+            return UpdateChecker.isNewer(rel.tag, UpdateChecker.currentVersion(ctx))
+        }
+
+        private fun upToDateSummary(): String =
+            getString(R.string.update_summary_current, UpdateChecker.currentVersion(requireContext()))
+
+        private fun applyAvailableStatus(pref: Preference, rel: UpdateChecker.Release) {
+            pref.summary = getString(R.string.update_summary_available, rel.tag.removePrefix("v"))
+        }
+
+        private fun runUpdateCheck(manual: Boolean) {
+            val statusPref = findPreference<Preference>("update_status") ?: return
+            val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            if (manual) statusPref.summary = getString(R.string.update_summary_checking)
+            // Stamp the throttle on the attempt, so an offline device cannot
+            // hammer the API by reopening Settings.
+            prefs.edit().putLong("update_last_check_ms", System.currentTimeMillis()).apply()
+
+            UpdateChecker.check { result ->
+                val act = activity ?: return@check
+                act.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    val pref = findPreference<Preference>("update_status") ?: return@runOnUiThread
+                    result.fold(
+                        onSuccess = { rel ->
+                            persistRelease(prefs, rel)
+                            cachedRelease = rel
+                            if (isNewerThanCurrent(rel)) {
+                                applyAvailableStatus(pref, rel)
+                                notifyUpdate(rel)
+                            } else {
+                                pref.summary = upToDateSummary()
+                            }
+                        },
+                        onFailure = {
+                            when {
+                                manual -> pref.summary = getString(R.string.update_summary_failed)
+                                cachedRelease == null -> pref.summary = getString(R.string.update_summary_idle)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        private fun persistRelease(prefs: SharedPreferences, rel: UpdateChecker.Release) {
+            prefs.edit()
+                .putString("update_latest_tag", rel.tag)
+                .putString("update_latest_apk", rel.apkUrl)
+                .putString("update_latest_notes", rel.notes)
+                .apply()
+        }
+
+        private fun loadCachedRelease(prefs: SharedPreferences): UpdateChecker.Release? {
+            val tag = prefs.getString("update_latest_tag", null) ?: return null
+            val apk = prefs.getString("update_latest_apk", null) ?: return null
+            val notes = prefs.getString("update_latest_notes", "") ?: ""
+            return UpdateChecker.Release(tag, apk, notes, "")
+        }
+
+        private fun maybeAskNotificationPermission() {
+            if (Build.VERSION.SDK_INT < 33) return
+            val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+            if (prefs.getBoolean("update_notif_asked", false)) return
+            prefs.edit().putBoolean("update_notif_asked", true).apply()
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        private fun notifyUpdate(rel: UpdateChecker.Release) {
+            val ctx = context ?: return
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return
+
+            val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (manager.getNotificationChannel(UPDATE_CHANNEL_ID) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(UPDATE_CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                ctx, 0, Intent(ctx, SettingsActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(ctx, UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.logo)
+                .setContentTitle(getString(R.string.update_notification_title))
+                .setContentText(getString(R.string.update_notification_text, rel.tag.removePrefix("v")))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(UPDATE_NOTIFICATION_ID, notification)
+        }
+
+        private fun showUpdateDialog(rel: UpdateChecker.Release) {
+            val ctx = context ?: return
+            val notes = rel.notes.trim()
+                .ifBlank { getString(R.string.update_dialog_default_notes) }
+                .take(1500)
+            AlertDialog.Builder(ctx)
+                .setTitle(getString(R.string.update_dialog_title, rel.tag.removePrefix("v")))
+                .setMessage(notes)
+                .setPositiveButton("Update") { _, _ -> downloadAndInstall(rel) }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+
+        private fun downloadAndInstall(rel: UpdateChecker.Release) {
+            if (updateDownloading) return
+            val ctx = context ?: return
+            updateDownloading = true
+
+            val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal)
+            bar.max = 100
+            val dialog = AlertDialog.Builder(ctx)
+                .setTitle(R.string.update_downloading_title)
+                .setView(bar)
+                .setCancelable(false)
+                .show()
+
+            val dest = File(ctx.cacheDir, "updates/dock_update.apk")
+            UpdateChecker.download(
+                release = rel,
+                dest = dest,
+                onProgress = { pct -> activity?.runOnUiThread { if (isAdded) bar.progress = pct } },
+                callback = { result ->
+                    activity?.runOnUiThread {
+                        updateDownloading = false
+                        if (!isAdded) return@runOnUiThread
+                        dialog.dismiss()
+                        result.fold(
+                            onSuccess = { file -> startInstall(file) },
+                            onFailure = {
+                                Toast.makeText(ctx, R.string.update_download_failed, Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+                }
+            )
+        }
+
+        private fun startInstall(apk: File) {
+            val ctx = context ?: return
+            if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+                pendingInstallFile = apk
+                Toast.makeText(ctx, R.string.update_permission_needed, Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, R.string.update_install_failed, Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+            try {
+                startActivity(UpdateChecker.installIntent(ctx, apk))
+            } catch (e: Exception) {
+                Toast.makeText(ctx, R.string.update_install_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        private companion object {
+            const val UPDATE_CHANNEL_ID = "updates"
+            const val UPDATE_NOTIFICATION_ID = 1001
+            const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
         }
 
         /**

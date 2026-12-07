@@ -361,6 +361,25 @@
         android:selectable="false"
     />
 
+    <!-- ===== Updates ===== -->
+    <PreferenceCategory
+        android:title="@string/section_updates"
+        android:layout="@layout/preference_category_custom"
+    />
+
+    <Preference
+        android:key="update_status"
+        android:title="@string/update_check_title"
+        android:summary="@string/update_summary_idle"
+    />
+
+    <SwitchPreferenceCompat
+        android:key="update_auto_check"
+        android:title="@string/update_auto_title"
+        android:summary="@string/update_auto_summary"
+        android:defaultValue="true"
+    />
+
     <!-- ===== About ===== -->
     <PreferenceCategory
         android:title="@string/section_about"

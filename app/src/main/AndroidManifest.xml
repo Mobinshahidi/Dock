@@ -8,7 +8,19 @@
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
         </intent>
+        <!-- Needed on API 30+ so the system package installer can be resolved -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
     </queries>
+
+    <!-- Update checks hit api.github.com only; nothing else in the app uses the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the user hand the downloaded update APK to the system installer -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Update available" notification on Android 13+ (asked at runtime) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -44,6 +56,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Shares only the update APK cache with the system installer -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 
