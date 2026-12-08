@@ -58,7 +58,11 @@ android {
     }
 
     buildFeatures {
-        compose = false
+        compose = true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.10"
     }
 }
 
@@ -89,4 +93,15 @@ dependencies {
 
     // Swipeable dream pages (Widgets / Photos / Clock)
     implementation("androidx.viewpager2:viewpager2:1.1.0")
+
+    // Compose — settings redesign (Kotlin 1.9.22 → compiler1.5.10, BOM 2024.01.00)
+    implementation(platform("androidx.compose:compose-bom:2024.01.00"))
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.8.2")
+    implementation("androidx.navigation:navigation-compose:2.7.6")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }

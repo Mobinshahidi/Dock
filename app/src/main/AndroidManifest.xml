@@ -45,9 +45,9 @@
                 android:resource="@xml/dream_config" />
         </service>
 
-        <!-- Settings Activity (visible in launcher) -->
+        <!-- Redesigned settings (Compose) — launcher entry -->
         <activity
-            android:name=".settings.SettingsActivity"
+            android:name=".settings.RedesignActivity"
             android:exported="true"
             android:label="@string/settings_title"
             android:theme="@style/Theme.Dock.Settings">
@@ -56,6 +56,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Classic preference screens — kept until the redesign reaches parity -->
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_title"
+            android:theme="@style/Theme.Dock.Settings" />
 
         <!-- Shares only the update APK cache with the system installer -->
         <provider
