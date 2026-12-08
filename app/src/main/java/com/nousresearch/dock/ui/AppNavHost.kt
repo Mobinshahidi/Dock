@@ -72,10 +72,10 @@ fun AppNavHost(onOpenClassic: () -> Unit) {
             ClockShapeScreen(nav = nav)
         }
         composable(Screen.Photos.route) {
-            PlaceholderScreen("Photos", nav, onOpenClassic, "Lands in the next build phase")
+            PhotosScreen(nav = nav)
         }
         composable(Screen.System.route) {
-            PlaceholderScreen("System", nav, onOpenClassic, "Lands in the next build phase")
+            SystemScreen(nav = nav)
         }
     }
 }

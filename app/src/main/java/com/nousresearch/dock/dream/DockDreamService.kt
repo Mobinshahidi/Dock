@@ -252,7 +252,9 @@ class DockDreamService : DreamService() {
                 PagesPrefs.ID_CLOCK ->
                     if (PagesPrefs.clockEnabled(prefs)) built.add(ClockPage(displayContext))
                 PagesPrefs.ID_PHOTOS ->
-                    if (PagesPrefs.photosEnabled(prefs)) built.add(PhotosPage(displayContext))
+                    if (PagesPrefs.photosEnabled(prefs) &&
+                        prefs.getBoolean("slideshow_enabled", true)
+                    ) built.add(PhotosPage(displayContext))
                 else ->
                     if (id == PagesPrefs.firstWidgetId(prefs)) built.add(WidgetsPage(displayContext, isLandscape))
             }
@@ -348,7 +350,8 @@ class DockDreamService : DreamService() {
         if (!::clockDisplay.isInitialized) return
         val clockPercent = prefs.getInt(getString(R.string.pref_key_clock_font_size), 100)
         val fontOption = prefs.getString(getString(R.string.pref_key_clock_font), "default") ?: "default"
-        val animEnabled = prefs.getBoolean(getString(R.string.pref_key_transition_animation), true)
+        val animEnabled = prefs.getBoolean(getString(R.string.pref_key_transition_animation), true) &&
+            !prefs.getBoolean("battery_saver_preset", true)
 
         val baseClockSize = displayResources.getDimension(R.dimen.clock_text_size)
         clockDisplay.clockSize = baseClockSize * clockPercent / 100f
@@ -540,9 +543,11 @@ class DockDreamService : DreamService() {
     // ------------------------------------------------------------------
 
     private fun registerSensor() {
-        // Shake-to-wobble is opt-in (design default: Off) — no point burning
-        // accelerometer samples while the clock just sits there.
-        if (!prefs.getBoolean("shake_wobble", false)) return
+        // Shake-to-wobble is opt-in (design default: Off) and the
+        // battery-saver preset disables the sensor entirely.
+        if (!prefs.getBoolean("shake_wobble", false) ||
+            prefs.getBoolean("battery_saver_preset", true)
+        ) return
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
             // UI delay: fast enough to catch a shake impulse, still light on power
@@ -615,11 +620,18 @@ class DockDreamService : DreamService() {
         val override = prefs.getFloat(getString(R.string.pref_key_brightness), -1f)
         val night = isNightDimActive()
         val nightLevel = 0.06f
-        return when {
+        val base = when {
             night && override in 0f..1f -> minOf(override, nightLevel)
             night -> nightLevel
             override in 0f..1f -> override
             else -> -1f
+        }
+        // Battery-saver preset caps everything at 10% — including the
+        // "leave system default" case (checklist: "Cap brightness at 10%").
+        if (prefs.getBoolean("battery_saver_preset", true)) {
+            minOf(if (base < 0f) 1f else base, 0.10f)
+        } else {
+            base
         }
     }
 

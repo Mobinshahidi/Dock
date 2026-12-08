@@ -129,7 +129,9 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
             )
         }
         val last = prefs.getLong("update_last_check_ms", 0L)
-        if (System.currentTimeMillis() - last > UPDATE_CHECK_INTERVAL_MS) {
+        if (prefs.getBoolean("update_auto_check", true) &&
+            System.currentTimeMillis() - last > UPDATE_CHECK_INTERVAL_MS
+        ) {
             prefs.edit().putLong("update_last_check_ms", System.currentTimeMillis()).apply()
             UpdateChecker.check { result ->
                 result.onSuccess { rel ->
@@ -423,4 +425,4 @@ private fun systemSummary(
     return "%s · Night dim %02d:00 → %02d:00".format(themeLabel, start.toIntOrNull() ?: 22, end.toIntOrNull() ?: 7)
 }
 
-private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+internal const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
