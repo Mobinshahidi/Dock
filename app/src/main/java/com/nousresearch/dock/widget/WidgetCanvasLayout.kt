@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.service.dreams.DreamService
 import android.util.AttributeSet
+import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -43,6 +44,10 @@ import kotlin.math.roundToInt
  * ([editAlways]) is always live.
  */
 class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
+
+    private companion object {
+        const val TAG = "WidgetCanvas"
+    }
 
     private val manager get() = WidgetHostManager.getInstance(context)
     private val density = resources.displayMetrics.density
@@ -214,12 +219,14 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     /** Apply persisted (or auto-placed) rects to the children. */
     fun applyPositions() {
         if (width == 0 || height == 0) {
+            Log.d(TAG, "applyPositions: waiting for layout (${width}x${height})")
             post { applyPositions() }
             return
         }
         val cw = canvasWf()
         val ch = canvasHf()
         val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
+        Log.d(TAG, "applyPositions: ${width}x${height} bound=$bound children=$childCount")
         for (i in 0 until manager.slotCount) {
             val child = slotChild(i) ?: continue
             if (!manager.isSlotBound(i)) {

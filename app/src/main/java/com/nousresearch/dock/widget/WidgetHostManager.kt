@@ -304,12 +304,16 @@ class WidgetHostManager private constructor(
             return
         }
         container.removeAllViews()
-        hostView?.let { container.addView(it) }
+        hostView?.let {
+            // The view may still sit in a previous rail's container
+            // (dream <-> Edit dock swaps) — detach before re-adding.
+            (it.parent as? android.view.ViewGroup)?.removeView(it)
+            container.addView(it)
+        }
         hostViews[slotIndex] = hostView
         Log.d(TAG, "setHostView slot=$slotIndex view=${hostView != null}")
 
-        // Flex: cell size follows the bound widget's natural size × scale;
-        // unbound slots collapse out of the flow.
+        // The canvas re-derives every slot's rect from prefs.
         recomputeSlots()
 
         // Set app widget sizing after layout — providers use OPTION_APPWIDGET_MIN/MAX_WIDTH/HEIGHT
