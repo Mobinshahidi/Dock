@@ -35,9 +35,21 @@ object WidgetSlots {
         val k = key(pageNum, slot)
         val provider = p.getString("${k}_provider", null)?.let(ComponentName::unflattenFromString)
         val id = p.getInt("${k}_id", -1)
-        val size = p.getString(sizeKey(pageNum, slot), null) ?: "medium"
+        val scale = scalePrefs(context, pageNum).getFloat(scaleKey(pageNum, slot), -1f)
+        val size = when {
+            scale > 0f -> if (scale < 0.85f) "small" else if (scale > 1.15f) "large" else "medium"
+            else -> "medium"
+        }
         return Slot(provider, id, size)
     }
+
+    /** Page1 scales live in DEFAULT prefs (that's what the dream reads). */
+    private fun scalePrefs(context: Context, pageNum: Int): SharedPreferences =
+        if (pageNum == 1) androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        else prefs(context)
+
+    private fun scaleKey(pageNum: Int, slot: Int): String =
+        if (pageNum == 1) "slot_scale_${slot + 1}" else "page${pageNum}_slot_scale_${slot + 1}"
 
     fun saveProvider(context: Context, pageNum: Int, slot: Int, provider: ComponentName, appWidgetId: Int) {
         prefs(context).edit()
@@ -55,7 +67,12 @@ object WidgetSlots {
     }
 
     fun setSize(context: Context, pageNum: Int, slot: Int, size: String) {
-        prefs(context).edit().putString(sizeKey(pageNum, slot), size).apply()
+        val scale = when (size) {
+            "small" -> 0.7f
+            "large" -> 1.3f
+            else -> 1f
+        }
+        scalePrefs(context, pageNum).edit().putFloat(scaleKey(pageNum, slot), scale).apply()
     }
 
     fun boundCount(context: Context, pageNum: Int): Int =

@@ -6,7 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <LinearLayout
+    <com.nousresearch.dock.widget.DreamRailLayout
         android:id="@+id/widget_rail"
         android:layout_width="0dp"
         android:layout_height="120dp"

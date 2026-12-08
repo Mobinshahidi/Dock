@@ -237,16 +237,17 @@ class WidgetHostManager private constructor(
 
     private fun createSlotViews() {
         widgetRail?.removeAllViews()
-        val isLandscape = currentIsLandscape
         val density = context.resources.displayMetrics.density
         val spacingPx = (12 * density).toInt()
 
+        // The rail is always a horizontal flex row (landscape uses the
+        // full-width centered layout variant).
         (widgetRail as? LinearLayout)?.let {
-            it.orientation = if (isLandscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            it.orientation = LinearLayout.HORIZONTAL
         }
 
         // Give the portrait rail a configurable height
-        if (!isLandscape) {
+        if (!currentIsLandscape) {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val sizePref = prefs.getString("widget_rail_height", "medium") ?: "medium"
             val baseHeight = when (sizePref) {
@@ -258,44 +259,23 @@ class WidgetHostManager private constructor(
             widgetRail?.layoutParams?.height = (railHeightDp * density).toInt()
         }
 
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val rawWeights = FloatArray(slotCount) { i ->
-            when (prefs.getString("slot_size_${i + 1}", null)) {
-                "small" -> 0.7f
-                "large" -> 1.3f
-                else -> 1.0f
-            }
-        }
-        val weightSum = rawWeights.sum()
-        val normWeights = rawWeights.map { it * slotCount / weightSum }
-
         for (i in 0 until slotCount) {
-            val lp = if (isLandscape) {
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    normWeights[i]
-                )
-            } else {
-                LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    normWeights[i]
-                )
-            }
+            val lp = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1f
+            )
             if (i < slotCount - 1) {
-                if (isLandscape) lp.bottomMargin = spacingPx
-                else lp.marginEnd = spacingPx
+                lp.marginEnd = spacingPx
             }
             val slotContainer = WidgetSlotLayout(context).apply {
                 layoutParams = lp
-                setBackgroundResource(R.drawable.widget_slot_background)
-                clipToOutline = true
-                visibility = if (isEnabled && isOrientationAllowed()) View.VISIBLE else View.GONE
+                // No box of its own — the widget's RemoteViews is the border.
             }
             widgetRail?.addView(slotContainer)
             slotViews[i] = slotContainer
         }
+        recomputeSlots()
     }
 
     private fun bindAllWidgets() {
@@ -351,30 +331,164 @@ class WidgetHostManager private constructor(
         hostViews[slotIndex] = hostView
         Log.d(TAG, "setHostView slot=$slotIndex view=${hostView != null}")
 
+        // Flex: cell size follows the bound widget's natural size × scale;
+        // unbound slots collapse out of the flow.
+        recomputeSlots()
+
         // Set app widget sizing after layout — providers use OPTION_APPWIDGET_MIN/MAX_WIDTH/HEIGHT
         // to decide which RemoteViews layout to render. Without real dimensions many render 0x0.
-        if (hostView != null) {
-            container.post {
-                val wPx = container.width
-                val hPx = container.height
-                if (wPx > 0 && hPx > 0) {
-                    val density = container.resources.displayMetrics.density
-                    val wDp = (wPx / density).toInt()
-                    val hDp = (hPx / density).toInt()
-                    val options = Bundle().apply {
-                        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
-                        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hDp)
-                        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
-                        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hDp)
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
-                    }
-                    appWidgetManager.updateAppWidgetOptions(hostView.appWidgetId, options)
-                    Log.d(TAG, "setHostView: sized slot=$slotIndex ${wDp}x${hDp}dp")
+        if (hostView != null) pushWidgetOptions(slotIndex)
+    }
+
+    /** Push the container's laid-out size to the provider as sizing options. */
+    private fun pushWidgetOptions(slotIndex: Int) {
+        val hostView = hostViews[slotIndex] ?: return
+        val container = slotViews[slotIndex] ?: return
+        container.post {
+            val wPx = container.width
+            val hPx = container.height
+            if (wPx > 0 && hPx > 0) {
+                val density = container.resources.displayMetrics.density
+                val wDp = (wPx / density).toInt()
+                val hDp = (hPx / density).toInt()
+                val options = Bundle().apply {
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hDp)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hDp)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
+                }
+                appWidgetManager.updateAppWidgetOptions(hostView.appWidgetId, options)
+                Log.d(TAG, "pushWidgetOptions: slot=$slotIndex ${wDp}x${hDp}dp")
             }
         }
+    }
+
+    /** True when a widget is bound to this rail position. */
+    fun isSlotBound(slotIndex: Int): Boolean = hostViews.getOrNull(slotIndex) != null
+
+    /** Provider's preferred size in dp (fallback when the provider is gone). */
+    private fun naturalSize(slotIndex: Int): Pair<Int, Int> {
+        val id = hostViews.getOrNull(slotIndex)?.appWidgetId ?: return 120 to 80
+        val info = appWidgetManager.getAppWidgetInfo(id)
+        val w = info?.minWidth ?: 0
+        val h = info?.minHeight ?: 0
+        return (if (w > 0) w else 120) to (if (h > 0) h else 80)
+    }
+
+    /** Continuous per-slot scale (settings S/M/L maps to0.7/1.0/1.3). */
+    fun slotScale(slotIndex: Int): Float {
+        val def = PreferenceManager.getDefaultSharedPreferences(context)
+        def.getFloat("slot_scale_${slotIndex + 1}", -1f).let { if (it > 0f) return it }
+        return when (def.getString("slot_size_${slotIndex + 1}", null)) {
+            "small" -> 0.7f
+            "large" -> 1.3f
+            else -> 1f
+        }
+    }
+
+    /**
+     * Flex layout pass: every bound slot's weight = natural width × scale,
+     * height = natural height × scale (clamped to the rail), unbound slots
+     * collapse (GONE) so the rest expand into the free space.
+     */
+    fun recomputeSlots() {
+        val rail = widgetRail ?: return
+        val density = context.resources.displayMetrics.density
+        val railH = rail.layoutParams?.height ?: 0
+        val innerH = when {
+            rail.height > 0 -> rail.height - rail.paddingTop - rail.paddingBottom
+            railH > 0 -> railH - rail.paddingTop - rail.paddingBottom
+            else -> 0
+        }
+        for (i in 0 until slotCount) {
+            val container = slotViews[i] ?: continue
+            val lp = container.layoutParams as? LinearLayout.LayoutParams ?: continue
+            if (hostViews[i] == null) {
+                container.visibility = View.GONE
+                lp.weight = 0f
+                lp.width = 0
+                container.layoutParams = lp
+                continue
+            }
+            container.visibility = View.VISIBLE
+            val (natW, natH) = naturalSize(i)
+            val scale = slotScale(i)
+            lp.width = 0
+            lp.weight = (natW * scale).coerceAtLeast(1f)
+            val wantPx = (natH * scale * density).toInt()
+            lp.height = if (innerH > 0) wantPx.coerceAtMost(innerH) else wantPx
+            lp.gravity = android.view.Gravity.CENTER_VERTICAL
+            container.layoutParams = lp
+        }
+        rail.requestLayout()
+    }
+
+    /**
+     * The rail moved a child: rotate the bindings (provider/id/scale) exactly
+     * like the view move, then re-derive the layout from the new order.
+     */
+    fun applyChildOrder(from: Int, to: Int) {
+        if (from == to) return
+        val rail = widgetRail
+        val def = PreferenceManager.getDefaultSharedPreferences(context)
+        val own = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        val providers = (0 until slotCount).map { own.getString("widget_slot_${it}_provider", null) }
+        val ids = (0 until slotCount).map { own.getInt("widget_slot_${it}_id", -1) }
+        val scales = (0 until slotCount).map { def.getFloat("slot_scale_${it + 1}", -1f) }
+
+        val newProviders = rotated(providers, from, to)
+        val newIds = rotated(ids, from, to)
+        val newScales = rotated(scales, from, to)
+
+        own.edit().apply {
+            for (i in 0 until slotCount) {
+                putString("widget_slot_${i}_provider", newProviders[i])
+                putInt("widget_slot_${i}_id", newIds[i])
+            }
+        }.apply()
+        def.edit().apply {
+            for (i in 0 until slotCount) {
+                if (newScales[i] >= 0f) putFloat("slot_scale_${i + 1}", newScales[i])
+            }
+        }.apply()
+
+        // slotViews are position-indexed: rebuild them from the new child order.
+        if (rail != null) {
+            for (i in 0 until slotCount) {
+                slotViews[i] = rail.getChildAt(i) as? FrameLayout
+            }
+        }
+        recomputeSlots()
+    }
+
+    private fun <T> rotated(list: List<T>, from: Int, to: Int): List<T> {
+        val arr = list.toMutableList()
+        if (from !in arr.indices || to !in arr.indices || from == to) return list
+        val moved = arr.removeAt(from)
+        arr.add(to, moved)
+        return arr
+    }
+
+    /**
+     * Commit a resize gesture from the rail: the visual factor multiplies the
+     * persisted scale, the temporary view scale is cleared, cells re-flow and
+     * the provider re-renders at the new size.
+     */
+    fun persistScaleFromVisual(slotIndex: Int, visualFactor: Float) {
+        val def = PreferenceManager.getDefaultSharedPreferences(context)
+        val next = (slotScale(slotIndex) * visualFactor).coerceIn(0.4f, 2.6f)
+        def.edit().putFloat("slot_scale_${slotIndex + 1}", next).apply()
+        (widgetRail?.getChildAt(slotIndex) as? View)?.let {
+            it.scaleX = 1f
+            it.scaleY = 1f
+        }
+        recomputeSlots()
+        pushWidgetOptions(slotIndex)
+        Log.d(TAG, "persistScaleFromVisual: slot=$slotIndex scale=$next")
     }
 
     /** Whether widgets are allowed in the current orientation. */
