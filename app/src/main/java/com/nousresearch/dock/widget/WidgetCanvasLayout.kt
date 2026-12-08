@@ -1,0 +1,608 @@
+package com.nousresearch.dock.widget
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.RectF
+import android.service.dreams.DreamService
+import android.util.AttributeSet
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import com.nousresearch.dock.ui.theme.Dock
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * Free-form widget canvas — shared by the screensaver's widgets page and
+ * the in-app "Edit dock" screen.
+ *
+ * Every bound slot lives at a normalized rect (x, y, w, h as fractions of
+ * the canvas), persisted as `slot_rect_{i}`, so ONE layout adapts to
+ * portrait, landscape and any resolution.
+ *
+ * Gestures (on the canvas, so the slot lock guard keeps blocking widget
+ * taps while locked):
+ *  - tap a widget → select: outline + 8 handles (4 corners, 4 edge midpoints)
+ *  - drag the body → move freely anywhere, snapping to screen
+ *    center/margins and sibling edges with guide lines + haptic tick
+ *  - drag any handle → free resize: width and height independently,
+ *    anchored on the opposite edges, min 60dp, clamped inside the canvas
+ *  - "+" (top-left) → add widget (editor: picker flow; dream: wake the
+ *    screensaver and land in the editor)
+ *  - tap empty space → deselect (editor) / exit arrange mode (dream)
+ *
+ * The dream starts idle and enters arrange mode on long-press; the editor
+ * ([editAlways]) is always live.
+ */
+class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
+
+    private val manager get() = WidgetHostManager.getInstance(context)
+    private val density = resources.displayMetrics.density
+
+    /** Editor screens are always editable; the dream needs a long-press. */
+    var editAlways = false
+
+    /** Editor's "+" callback; unset in the dream (it opens the app instead). */
+    var onAddRequest: (() -> Unit)? = null
+
+    private var editMode = false
+    private var selectedSlot = -1
+
+    // Move state
+    private var moveSlot = -1
+    private var downX = 0f
+    private var downY = 0f
+    private var startL = 0
+    private var startT = 0
+    private var pendingSlot = -1
+    private var pendingPlus = false
+    private var pendingEmpty = false
+    private var snapVGuide = Float.NaN
+    private var snapHGuide = Float.NaN
+
+    // Resize state (which edges are live + the working rect)
+    private var resizeSlot = -1
+    private var edgeL = false
+    private var edgeR = false
+    private var edgeT = false
+    private var edgeB = false
+    private var rectL = 0
+    private var rectT = 0
+    private var rectR = 0
+    private var rectB = 0
+
+    private val minPx = (60 * density).toInt()
+    private val snapPx = 6 * density
+    private val cornerHitPx = 30f * density
+    private val edgeHitPx = 26f * density
+    private val marginPx = 16 * density
+    private val plusCx = 34f * density
+    private val plusCy = 34f * density
+    private val plusR = 22f * density
+
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = argb(Dock.Mid)
+        textSize = 12f * density
+        textAlign = Paint.Align.CENTER
+    }
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+        color = argb(Dock.Accent)
+    }
+    private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(Dock.Accent) }
+    private val handleCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(Dock.OnAccent) }
+    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = argb(Dock.Accent)
+        alpha = 160
+    }
+    private val plusBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(Dock.AccentSoft) }
+    private val plusBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+        color = argb(Dock.Accent)
+    }
+    private val plusGlyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * density
+        strokeCap = Paint.Cap.ROUND
+        color = argb(Dock.Accent)
+    }
+
+    private fun argb(c: androidx.compose.ui.graphics.Color): Int =
+        AndroidColor.argb(
+            (c.alpha * 255).toInt(),
+            (c.red * 255).toInt(),
+            (c.green * 255).toInt(),
+            (c.blue * 255).toInt(),
+        )
+
+    private val detector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onLongPress(e: MotionEvent) {
+                if (!editAlways && !editMode) {
+                    editMode = true
+                    haptic()
+                    val idx = slotAt(e.x, e.y)
+                    if (idx >= 0 && manager.isSlotBound(idx)) {
+                        selectedSlot = idx
+                        handleAt(idx, e.x, e.y)?.let { beginResize(idx, it) }
+                    }
+                    invalidate()
+                }
+            }
+        },
+    )
+
+    private fun haptic() {
+        try {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun editActive(): Boolean = editAlways || editMode
+
+    // ------------------------------------------------------------------
+    // Geometry
+    // ------------------------------------------------------------------
+
+    private fun canvasW(): Int = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+    private fun canvasH(): Int = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+    private fun canvasWf(): Float = canvasW().toFloat()
+    private fun canvasHf(): Float = canvasH().toFloat()
+
+    private fun slotChild(i: Int): View? = if (i in 0 until childCount) getChildAt(i) else null
+
+    private fun slotAt(x: Float, y: Float): Int {
+        for (i in 0 until childCount) {
+            val c = getChildAt(i) ?: continue
+            if (c.visibility == View.GONE) continue
+            if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) return i
+        }
+        return -1
+    }
+
+    private data class Handle(val l: Boolean, val r: Boolean, val t: Boolean, val b: Boolean)
+
+    /**8 handles on a slot:4 corners +4 edge midpoints (corners win ties). */
+    private fun handleAt(slot: Int, x: Float, y: Float): Handle? {
+        val c = slotChild(slot) ?: return null
+        if (c.visibility == View.GONE) return null
+        val l = c.left.toFloat()
+        val t = c.top.toFloat()
+        val r = c.right.toFloat()
+        val b = c.bottom.toFloat()
+        // Corners
+        if (hypot(x - l, y - t) <= cornerHitPx) return Handle(l = true, r = false, t = true, b = false)
+        if (hypot(x - r, y - t) <= cornerHitPx) return Handle(l = false, r = true, t = true, b = false)
+        if (hypot(x - r, y - b) <= cornerHitPx) return Handle(l = false, r = true, t = false, b = true)
+        if (hypot(x - l, y - b) <= cornerHitPx) return Handle(l = true, r = false, t = false, b = true)
+        // Edge midpoints (away from the corners)
+        if (abs(y - t) <= edgeHitPx && x in (l + 40f * density)..(r - 40f * density)) {
+            return Handle(l = false, r = false, t = true, b = false)
+        }
+        if (abs(y - b) <= edgeHitPx && x in (l + 40f * density)..(r - 40f * density)) {
+            return Handle(l = false, r = false, t = false, b = true)
+        }
+        if (abs(x - l) <= edgeHitPx && y in (t + 40f * density)..(b - 40f * density)) {
+            return Handle(l = true, r = false, t = false, b = false)
+        }
+        if (abs(x - r) <= edgeHitPx && y in (t + 40f * density)..(b - 40f * density)) {
+            return Handle(l = false, r = true, t = false, b = false)
+        }
+        return null
+    }
+
+    private fun inPlus(x: Float, y: Float): Boolean = hypot(x - plusCx, y - plusCy) <= plusR
+
+    // ------------------------------------------------------------------
+    // Layout: normalized rects → pixel layout params
+    // ------------------------------------------------------------------
+
+    /** Apply persisted (or auto-placed) rects to the children. */
+    fun applyPositions() {
+        if (width == 0 || height == 0) {
+            post { applyPositions() }
+            return
+        }
+        val cw = canvasWf()
+        val ch = canvasHf()
+        val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
+        for (i in 0 until manager.slotCount) {
+            val child = slotChild(i) ?: continue
+            if (!manager.isSlotBound(i)) {
+                child.visibility = GONE
+                continue
+            }
+            child.visibility = VISIBLE
+            val rect = manager.readSlotRect(i)
+                ?: autoRect(i, bound.indexOf(i).coerceAtLeast(0), bound.size.coerceAtLeast(1))
+            val scale = manager.slotScale(i)
+            var w = (rect[2] * scale * cw).roundToInt().coerceAtLeast(minPx)
+            var h = (rect[3] * manager.slotScaleY(i) * ch).roundToInt().coerceAtLeast(minPx)
+            var l = (rect[0] * cw).roundToInt()
+            var t = (rect[1] * ch).roundToInt()
+            w = w.coerceAtMost(cw)
+            h = h.coerceAtMost(ch)
+            l = l.coerceIn(0, cw - w)
+            t = t.coerceIn(0, ch - h)
+            val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
+            lp.leftMargin = l
+            lp.topMargin = t
+            val old = child.layoutParams as? FrameLayout.LayoutParams
+            if (old == null || old.leftMargin != l || old.topMargin != t ||
+                old.width != w || old.height != h
+            ) {
+                child.layoutParams = lp
+            }
+        }
+        invalidate()
+    }
+
+    /** First-run placement: a centered row in the lower third; persisted at once. */
+    private fun autoRect(slot: Int, pos: Int, n: Int): FloatArray {
+        val w = 0.28f
+        val h = 0.20f
+        val y = 0.68f
+        val totalW = n * w + (n - 1) * 0.04f
+        val x = ((1f - totalW) / 2f + pos * (w + 0.04f)).coerceIn(0f, 1f - w)
+        manager.persistSlotRect(slot, x, y, w, h)
+        return floatArrayOf(x, y, w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        applyPositions()
+    }
+
+    private fun persist(slot: Int) {
+        val child = slotChild(slot) ?: return
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
+        manager.persistSlotRect(
+            slot,
+            lp.leftMargin / canvasWf(),
+            lp.topMargin / canvasHf(),
+            lp.width / canvasWf(),
+            lp.height / canvasHf(),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Snap helpers
+    // ------------------------------------------------------------------
+
+    /** Vertical guide targets: margins, center, sibling vertical edges. */
+    private fun vTargets(exclude: Int): List<Float> {
+        val list = mutableListOf(
+            paddingLeft + marginPx,
+            width / 2f,
+            width - paddingRight - marginPx,
+        )
+        for (i in 0 until childCount) {
+            if (i == exclude) continue
+            val c = getChildAt(i) ?: continue
+            if (c.visibility == View.GONE) continue
+            list += c.left.toFloat()
+            list += c.right.toFloat()
+            list += (c.left + c.right) / 2f
+        }
+        return list
+    }
+
+    private fun hTargets(exclude: Int): List<Float> {
+        val list = mutableListOf(
+            paddingTop + marginPx,
+            height / 2f,
+            height - paddingBottom - marginPx,
+        )
+        for (i in 0 until childCount) {
+            if (i == exclude) continue
+            val c = getChildAt(i) ?: continue
+            if (c.visibility == View.GONE) continue
+            list += c.top.toFloat()
+            list += c.bottom.toFloat()
+            list += (c.top + c.bottom) / 2f
+        }
+        return list
+    }
+
+    /**
+     * Snap [pos] so one of its edges (left/center/right for vertical axis)
+     * lands on the nearest target within [snapPx]. Returns the adjusted
+     * position and the guide line coordinate (NaN when nothing snapped).
+     */
+    private fun snap(pos: Float, span: Int, targets: List<Float>): Pair<Float, Float> {
+        val edges = floatArrayOf(pos, pos + span / 2f, pos + span)
+        var best = snapPx
+        var bestTarget = Float.NaN
+        var bestDelta = 0f
+        for (edge in edges) {
+            for (target in targets) {
+                val d = abs(edge - target)
+                if (d < best) {
+                    best = d
+                    bestTarget = target
+                    bestDelta = target - edge
+                }
+            }
+        }
+        return if (bestTarget.isNaN()) pos to Float.NaN else (pos + bestDelta) to bestTarget
+    }
+
+    // ------------------------------------------------------------------
+    // Gestures
+    // ------------------------------------------------------------------
+
+    private fun beginMove(slot: Int, x: Float, y: Float) {
+        val lp = slotChild(slot)?.layoutParams as? FrameLayout.LayoutParams ?: return
+        moveSlot = slot
+        downX = x
+        downY = y
+        startL = lp.leftMargin
+        startT = lp.topMargin
+        selectedSlot = slot
+        haptic()
+    }
+
+    private fun moveTo(x: Float, y: Float) {
+        val child = slotChild(moveSlot) ?: return
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
+        var l = (startL + (x - downX)).coerceIn(0, canvasW() - lp.width)
+        var t = (startT + (y - downY)).coerceIn(0, canvasH() - lp.height)
+        var guideV = Float.NaN
+        var guideH = Float.NaN
+        snap(l, lp.width, vTargets(moveSlot)).let { (s, g) -> l = s.roundToInt().coerceIn(0, canvasW() - lp.width); guideV = g }
+        snap(t, lp.height, hTargets(moveSlot)).let { (s, g) -> t = s.roundToInt().coerceIn(0, canvasH() - lp.height); guideH = g }
+        val snappedV = !guideV.isNaN()
+        val snappedH = !guideH.isNaN()
+        if (snappedV || snappedH) {
+            // One haptic tick per new snap engagement.
+            if ((snappedV && snapVGuide.isNaN()) || (snappedH && snapHGuide.isNaN())) haptic()
+        }
+        snapVGuide = guideV
+        snapHGuide = guideH
+        if (lp.leftMargin != l || lp.topMargin != t) {
+            lp.leftMargin = l
+            lp.topMargin = t
+            child.layoutParams = lp
+        }
+        invalidate()
+    }
+
+    private fun beginResize(slot: Int, handle: Handle) {
+        val lp = slotChild(slot)?.layoutParams as? FrameLayout.LayoutParams ?: return
+        resizeSlot = slot
+        selectedSlot = slot
+        edgeL = handle.l
+        edgeR = handle.r
+        edgeT = handle.t
+        edgeB = handle.b
+        rectL = lp.leftMargin
+        rectT = lp.topMargin
+        rectR = rectL + lp.width
+        rectB = rectT + lp.height
+        haptic()
+    }
+
+    private fun resizeTo(x: Float, y: Float) {
+        val child = slotChild(resizeSlot) ?: return
+        if (edgeR) rectR = x.roundToInt().coerceIn(rectL + minPx, canvasW())
+        if (edgeL) rectL = x.roundToInt().coerceIn(0, rectR - minPx)
+        if (edgeB) rectB = y.roundToInt().coerceIn(rectT + minPx, canvasH())
+        if (edgeT) rectT = y.roundToInt().coerceIn(0, rectB - minPx)
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
+        val w = rectR - rectL
+        val h = rectB - rectT
+        if (lp.width != w || lp.height != h || lp.leftMargin != rectL || lp.topMargin != rectT) {
+            lp.width = w
+            lp.height = h
+            lp.leftMargin = rectL
+            lp.topMargin = rectT
+            child.layoutParams = lp
+        }
+        invalidate()
+    }
+
+    private fun clearGestureState() {
+        moveSlot = -1
+        resizeSlot = -1
+        pendingSlot = -1
+        pendingPlus = false
+        pendingEmpty = false
+        snapVGuide = Float.NaN
+        snapHGuide = Float.NaN
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        detector.onTouchEvent(ev)
+        return editActive()
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!editActive()) {
+            detector.onTouchEvent(ev)
+            return true // idle dream: consume, the slot guard owns widget taps
+        }
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                pendingSlot = -1
+                pendingPlus = false
+                pendingEmpty = false
+                if (inPlus(ev.x, ev.y)) {
+                    pendingPlus = true
+                } else {
+                    selectedSlot
+                        .takeIf { it >= 0 }
+                        ?.let { handleAt(it, ev.x, ev.y) }
+                        ?.let { beginResize(selectedSlot, it) }
+                        ?: run {
+                            val idx = slotAt(ev.x, ev.y)
+                            if (idx >= 0 && manager.isSlotBound(idx)) pendingSlot = idx
+                            else pendingEmpty = true
+                        }
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val x = ev.x
+                val y = ev.y
+                if (resizeSlot >= 0) {
+                    resizeTo(x, y)
+                    return true
+                }
+                if (moveSlot < 0 && pendingSlot >= 0) {
+                    if (abs(x - downX) > 8 || abs(y - downY) > 8) beginMove(pendingSlot, x, y)
+                }
+                if (moveSlot >= 0) moveTo(x, y)
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val wasResize = resizeSlot >= 0
+                val wasMove = moveSlot >= 0
+                val tappedSlot = pendingSlot
+                val tappedPlus = pendingPlus
+                val tappedEmpty = pendingEmpty
+                if (wasResize) persist(resizeSlot)
+                if (wasMove) persist(moveSlot)
+                clearGestureState()
+
+                when {
+                    wasResize || wasMove -> invalidate()
+                    tappedPlus -> addWidget()
+                    tappedSlot >= 0 -> {
+                        selectedSlot = tappedSlot
+                        invalidate()
+                    }
+                    tappedEmpty -> {
+                        if (editAlways) {
+                            selectedSlot = -1
+                            invalidate()
+                        } else {
+                            editMode = false
+                            selectedSlot = -1
+                            invalidate()
+                        }
+                    }
+                    else -> invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                clearGestureState()
+                applyPositions() // restore the last persisted layout
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    /** Editor: fire the picker callback. Dream: wake + land in the editor. */
+    private fun addWidget() {
+        val cb = onAddRequest
+        if (cb != null) {
+            cb()
+            return
+        }
+        var c: Context? = context
+        while (c is ContextWrapper && c !is DreamService) {
+            c = c.baseContext
+        }
+        (c as? DreamService)?.wakeUp()
+        val intent = Intent(context, com.nousresearch.dock.settings.RedesignActivity::class.java)
+            .putExtra("open_editor", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Drawing: "+" button, selection + handles, snap guides, hint
+    // ------------------------------------------------------------------
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!editActive()) return
+
+        // "+" add button (top-left)
+        val plusRect = RectF(plusCx - plusR, plusCy - plusR, plusCx + plusR, plusCy + plusR)
+        canvas.drawRoundRect(plusRect, plusR, plusR, plusBg)
+        canvas.drawRoundRect(plusRect, plusR, plusR, plusBorder)
+        canvas.drawLine(plusCx - 8f * density, plusCy, plusCx + 8f * density, plusCy, plusGlyph)
+        canvas.drawLine(plusCx, plusCy - 8f * density, plusCx, plusCy + 8f * density, plusGlyph)
+
+        // Snap guides
+        if (!snapVGuide.isNaN()) {
+            canvas.drawLine(snapVGuide, 0f, snapVGuide, height.toFloat(), guidePaint)
+        }
+        if (!snapHGuide.isNaN()) {
+            canvas.drawLine(0f, snapHGuide, width.toFloat(), snapHGuide, guidePaint)
+        }
+
+        // Selection: outline + 8 handles
+        val sel = selectedSlot.takeIf { it in 0 until childCount }?.let { slotChild(it) }
+        if (sel != null && sel.visibility != View.GONE && manager.isSlotBound(selectedSlot)) {
+            val l = sel.left.toFloat()
+            val t = sel.top.toFloat()
+            val r = sel.right.toFloat()
+            val b = sel.bottom.toFloat()
+            canvas.drawRect(l, t, r, b, outlinePaint)
+            val corners = floatArrayOf(
+                l, t,
+                r, t,
+                r, b,
+                l, b,
+            )
+            for (i in 0..3) {
+                canvas.drawCircle(corners[i * 2], corners[i * 2 + 1], 8f * density, handleFill)
+                canvas.drawCircle(corners[i * 2], corners[i * 2 + 1], 4f * density, handleCore)
+            }
+            val mids = floatArrayOf(
+                (l + r) / 2f, t,
+                r, (t + b) / 2f,
+                (l + r) / 2f, b,
+                l, (t + b) / 2f,
+            )
+            for (i in 0..3) {
+                canvas.drawCircle(mids[i * 2], mids[i * 2 + 1], 6f * density, handleFill)
+                canvas.drawCircle(mids[i * 2], mids[i * 2 + 1], 3f * density, handleCore)
+            }
+        }
+
+        // Dream-only hint (the editor has a toolbar)
+        if (!editAlways) {
+            canvas.drawText(
+                "Drag to move · handles to resize",
+                width / 2f,
+                height - 30f * density,
+                hintPaint,
+            )
+            canvas.drawText(
+                "Tap + to add a widget · tap empty to exit",
+                width / 2f,
+                height - 10f * density,
+                hintPaint,
+            )
+        }
+    }
+}

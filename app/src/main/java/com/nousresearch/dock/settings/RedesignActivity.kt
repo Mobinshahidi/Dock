@@ -17,13 +17,15 @@ class RedesignActivity : AppCompatActivity() {
         // already active when the window/theme is resolved.
         NightMode.apply(this)
         super.onCreate(savedInstanceState)
-        // The screensaver's "+" button lands straight on the widget picker.
-        val initialRoute = if (intent?.getBooleanExtra("open_widget_picker", false) == true) {
-            "page_detail/${com.nousresearch.dock.ui.PagesPrefs.firstWidgetId(
-                com.nousresearch.dock.ui.PagesPrefs.prefs(this)
-            )}"
-        } else {
-            null
+        // The screensaver's "+" lands in the editor; the widget-picker
+        // extra is kept for older entry points.
+        val initialRoute = when {
+            intent?.getBooleanExtra("open_editor", false) == true -> "editor"
+            intent?.getBooleanExtra("open_widget_picker", false) == true ->
+                "page_detail/${com.nousresearch.dock.ui.PagesPrefs.firstWidgetId(
+                    com.nousresearch.dock.ui.PagesPrefs.prefs(this)
+                )}"
+            else -> null
         }
         setContent {
             DockTheme {

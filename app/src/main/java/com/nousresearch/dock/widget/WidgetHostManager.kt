@@ -81,6 +81,11 @@ class WidgetHostManager private constructor(
         this.currentIsLandscape = isLandscape
         loadPersistedState()
         createSlotViews()
+        // Re-parent already-bound host views into the new slot containers —
+        // the rail instance may have changed (screensaver ↔ Edit dock).
+        for (i in 0 until slotCount) {
+            hostViews.getOrNull(i)?.let { setHostView(i, it) }
+        }
     }
 
     /** Start binding all widgets. Must be called after init(). */
@@ -237,41 +242,12 @@ class WidgetHostManager private constructor(
 
     private fun createSlotViews() {
         widgetRail?.removeAllViews()
-        val density = context.resources.displayMetrics.density
-        val spacingPx = (12 * density).toInt()
 
-        // The rail is always a horizontal flex row (landscape uses the
-        // full-width centered layout variant).
-        (widgetRail as? LinearLayout)?.let {
-            it.orientation = LinearLayout.HORIZONTAL
-        }
-
-        // Give the portrait rail a configurable height
-        if (!currentIsLandscape) {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            val sizePref = prefs.getString("widget_rail_height", "medium") ?: "medium"
-            val baseHeight = when (sizePref) {
-                "small" -> 80
-                "large" -> 180
-                else -> 120
-            }
-            val railHeightDp = baseHeight + (slotCount - 1) * 40
-            widgetRail?.layoutParams?.height = (railHeightDp * density).toInt()
-        }
-
+        // The canvas positions slots from persisted normalized rects —
+        // no row orientation, no fixed rail height, no weight layout.
         for (i in 0 until slotCount) {
-            val lp = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                1f
-            )
-            if (i < slotCount - 1) {
-                lp.marginEnd = spacingPx
-            }
-            val slotContainer = WidgetSlotLayout(context).apply {
-                layoutParams = lp
-                // No box of its own — the widget's RemoteViews is the border.
-            }
+            val slotContainer = WidgetSlotLayout(context)
+            // No box of its own — the widget's RemoteViews is the border.
             widgetRail?.addView(slotContainer)
             slotViews[i] = slotContainer
         }
@@ -397,120 +373,49 @@ class WidgetHostManager private constructor(
     }
 
     /**
-     * Flex layout pass, launcher-style: every bound slot gets its natural
-     * size × user scale as a FIXED box (no stretching), the group is
-     * centered by the rail's gravity, and the row shrinks proportionally
-     * only when it would overflow. Unbound slots collapse (GONE).
+     * Flex layout pass → now delegates to the free-form canvas: every bound
+     * slot gets its persisted normalized rect (x, y, w, h fractions) as
+     * pixel layout params. Unbound slots collapse (GONE).
      */
     fun recomputeSlots() {
-        val rail = widgetRail ?: return
-        val density = context.resources.displayMetrics.density
-        val gapPx = (12 * density).toInt()
-        val railH = rail.layoutParams?.height ?: 0
-        val innerH = when {
-            rail.height > 0 -> rail.height - rail.paddingTop - rail.paddingBottom
-            railH > 0 -> railH - rail.paddingTop - rail.paddingBottom
-            else -> 0
-        }
-        val railW = when {
-            rail.width > 0 -> rail.width - rail.paddingStart - rail.paddingEnd
-            else -> context.resources.displayMetrics.widthPixels -
-                rail.paddingStart - rail.paddingEnd
-        }
-
-        val bound = (0 until slotCount).filter { hostViews[it] != null }
-        if (bound.isEmpty()) {
-            for (i in 0 until slotCount) {
-                val v = slotViews[i] ?: continue
-                v.visibility = View.GONE
-                (v.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-                    lp.weight = 0f
-                    lp.width = 0
-                    v.layoutParams = lp
-                }
-            }
-            rail.requestLayout()
+        val canvas = widgetRail
+        if (canvas is WidgetCanvasLayout) {
+            canvas.applyPositions()
             return
         }
+        widgetRail?.requestLayout()
+    }
 
-        val widths = bound.map { i ->
-            val (w, _) = naturalSize(i)
-            (w * slotScale(i) * density).toInt().coerceAtLeast(48)
-        }
-        val heights = bound.map { i ->
-            val (_, h) = naturalSize(i)
-            (h * slotScaleY(i) * density).toInt().coerceAtLeast(48)
-        }
+    /**
+     * Persisted normalized rect "x,y,w,h" (fractions of the canvas), or
+     * null on first use — the canvas auto-places and persists at once.
+     */
+    fun readSlotRect(slotIndex: Int): FloatArray? {
+        val raw = PreferenceManager.getDefaultSharedPreferences(context)
+            .getString("slot_rect_${slotIndex + 1}", null) ?: return null
+        val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
+        if (parts.size != 4) return null
+        return floatArrayOf(parts[0], parts[1], parts[2], parts[3])
+    }
 
-        // Flex-shrink: scale the whole row down only when it overflows.
-        val gaps = gapPx * (bound.size - 1)
-        val sum = widths.sum()
-        val shrink = if (sum + gaps > railW && sum > 0) {
-            (railW - gaps).toFloat() / sum
-        } else 1f
-
-        for (i in 0 until slotCount) {
-            val container = slotViews[i] ?: continue
-            val lp = container.layoutParams as? LinearLayout.LayoutParams ?: continue
-            val pos = bound.indexOf(i)
-            if (pos < 0) {
-                container.visibility = View.GONE
-                lp.weight = 0f
-                lp.width = 0
-                lp.marginEnd = 0
-                container.layoutParams = lp
-                continue
-            }
-            container.visibility = View.VISIBLE
-            lp.weight = 0f
-            lp.width = (widths[pos] * shrink).toInt().coerceAtLeast(32)
-            lp.height = if (innerH > 0) heights[pos].coerceAtMost(innerH) else heights[pos]
-            lp.gravity = android.view.Gravity.CENTER_VERTICAL
-            lp.marginEnd = if (pos < bound.size - 1) gapPx else 0
-            container.layoutParams = lp
-        }
-        rail.requestLayout()
+    fun persistSlotRect(slotIndex: Int, x: Float, y: Float, w: Float, h: Float) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(
+                "slot_rect_${slotIndex + 1}",
+                "%.4f,%.4f,%.4f,%.4f".format(
+                    x.coerceIn(0f, 1f),
+                    y.coerceIn(0f, 1f),
+                    w.coerceIn(0.05f, 1f),
+                    h.coerceIn(0.05f, 1f),
+                ),
+            )
+            .apply()
     }
 
     /**
      * The rail moved a child: rotate the bindings (provider/id/scale) exactly
      * like the view move, then re-derive the layout from the new order.
      */
-    fun applyChildOrder(from: Int, to: Int) {
-        if (from == to) return
-        val rail = widgetRail
-        val def = PreferenceManager.getDefaultSharedPreferences(context)
-        val own = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-        val providers = (0 until slotCount).map { own.getString("widget_slot_${it}_provider", null) }
-        val ids = (0 until slotCount).map { own.getInt("widget_slot_${it}_id", -1) }
-        val scales = (0 until slotCount).map { def.getFloat("slot_scale_${it + 1}", -1f) }
-
-        val newProviders = rotated(providers, from, to)
-        val newIds = rotated(ids, from, to)
-        val newScales = rotated(scales, from, to)
-
-        own.edit().apply {
-            for (i in 0 until slotCount) {
-                putString("widget_slot_${i}_provider", newProviders[i])
-                putInt("widget_slot_${i}_id", newIds[i])
-            }
-        }.apply()
-        def.edit().apply {
-            for (i in 0 until slotCount) {
-                if (newScales[i] >= 0f) putFloat("slot_scale_${i + 1}", newScales[i])
-            }
-        }.apply()
-
-        // slotViews are position-indexed: rebuild them from the new child order.
-        if (rail != null) {
-            for (i in 0 until slotCount) {
-                slotViews[i] = rail.getChildAt(i) as? FrameLayout
-            }
-        }
-        recomputeSlots()
-    }
-
     private fun <T> rotated(list: List<T>, from: Int, to: Int): List<T> {
         val arr = list.toMutableList()
         if (from !in arr.indices || to !in arr.indices || from == to) return list
@@ -519,29 +424,9 @@ class WidgetHostManager private constructor(
         return arr
     }
 
-    /**
-     * Commit a resize gesture from the rail: the visual factors multiply the
-     * persisted x/y scales, the temporary view transform is cleared, cells
-     * re-flow and the provider re-renders at the new size.
-     */
-    fun persistScaleFromVisual(slotIndex: Int, visualFactorX: Float, visualFactorY: Float) {
-        val def = PreferenceManager.getDefaultSharedPreferences(context)
-        val nextX = (slotScale(slotIndex) * visualFactorX).coerceIn(0.4f, 2.6f)
-        val nextY = (slotScaleY(slotIndex) * visualFactorY).coerceIn(0.4f, 2.6f)
-        def.edit()
-            .putFloat("slot_scale_${slotIndex + 1}", nextX)
-            .putFloat("slot_scale_y_${slotIndex + 1}", nextY)
-            .apply()
-        (widgetRail?.getChildAt(slotIndex) as? View)?.let {
-            it.scaleX = 1f
-            it.scaleY = 1f
-            it.pivotX = it.width / 2f
-            it.pivotY = it.height / 2f
-        }
-        recomputeSlots()
-        pushWidgetOptions(slotIndex)
-        Log.d(TAG, "persistScaleFromVisual: slot=$slotIndex scale=${nextX}x${nextY}")
-    }
+    // Legacy scale-commit entry point — superseded by persistSlotRect
+    // (the canvas stores normalized rects; settings S/M/L still compose
+    // on top through slotScale/slotScaleY).
 
     /** Whether widgets are allowed in the current orientation. */
     private fun isOrientationAllowed(): Boolean {

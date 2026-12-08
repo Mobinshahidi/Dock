@@ -66,6 +66,9 @@ fun AppNavHost(initialRoute: String? = null) {
         ) { entry ->
             PageDetailScreen(pageId = entry.arguments?.getString("id") ?: "w1", nav = nav)
         }
+        composable("editor") {
+            EditorScreen(nav)
+        }
         composable(Screen.Clock.route) {
             ClockScreen(nav = nav)
         }

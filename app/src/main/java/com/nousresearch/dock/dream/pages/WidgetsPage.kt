@@ -12,7 +12,7 @@ class WidgetsPage(context: Context, private val isLandscape: Boolean) : DreamPag
 
     override val view: View = LayoutInflater.from(context).inflate(R.layout.page_widgets, null)
 
-    private val rail: LinearLayout = view.findViewById(R.id.widget_rail)
+    private val rail: com.nousresearch.dock.widget.WidgetCanvasLayout = view.findViewById(R.id.widget_rail)
     private val manager = WidgetHostManager.getInstance(context)
 
     override fun attach() {

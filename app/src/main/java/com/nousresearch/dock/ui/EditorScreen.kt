@@ -1,0 +1,86 @@
+package com.nousresearch.dock.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation.NavHostController
+import com.nousresearch.dock.ui.theme.Dock
+import com.nousresearch.dock.widget.WidgetCanvasLayout
+import com.nousresearch.dock.widget.WidgetHostManager
+
+/**
+ * "Edit dock" — run the widgets page OUTSIDE the screensaver: the same
+ * free-form canvas with the real hosted widgets. Move, resize, add —
+ * whatever is set here is exactly what the screensaver renders (both read
+ * the same persisted normalized rects).
+ */
+@Composable
+fun EditorScreen(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val hostManager = remember { WidgetHostManager.getInstance(ctx) }
+    val resumeTick = rememberResumeTick()
+    val pickerRoute = remember(resumeTick) {
+        "page_detail/${PagesPrefs.firstWidgetId(PagesPrefs.prefs(ctx))}"
+    }
+    var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
+
+    // Bindings may have changed while we were away (picker flow) — re-init
+    // on resume so new widgets appear on the canvas immediately.
+    LaunchedEffect(resumeTick, canvasRef) {
+        canvasRef?.let {
+            hostManager.init(it, false)
+            hostManager.start()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            DockTopBar(
+                "Edit dock",
+                nav,
+                actions = {
+                    DockIconButton("add") { nav.navigate(pickerRoute) }
+                },
+            )
+        },
+    ) { padding ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            AndroidView(
+                factory = { c ->
+                    WidgetCanvasLayout(c, null).also { canvas ->
+                        canvas.editAlways = true
+                        canvas.onAddRequest = { nav.navigate(pickerRoute) }
+                        canvasRef = canvas
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                "Drag to move · handles to resize · tap + to add",
+                style = MaterialTheme.typography.labelMedium,
+                color = Dock.Mid,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+            )
+        }
+    }
+}

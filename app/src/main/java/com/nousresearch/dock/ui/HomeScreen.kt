@@ -333,6 +333,11 @@ fun HomeScreen(nav: NavController) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LabelCaps("Configure")
                 NavCard(
+                    icon = "drag_indicator",
+                    title = "Edit dock",
+                    subtitle = "Move, resize and add widgets freely — what you set here is the screensaver",
+                ) { nav.navigate("editor") }
+                NavCard(
                     icon = "view_carousel",
                     title = "Pages",
                     subtitle = run {
