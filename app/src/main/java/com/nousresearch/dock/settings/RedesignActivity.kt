@@ -17,9 +17,15 @@ class RedesignActivity : AppCompatActivity() {
         // already active when the window/theme is resolved.
         NightMode.apply(this)
         super.onCreate(savedInstanceState)
+        // The screensaver's "+" button lands straight on the widget picker.
+        val initialRoute = if (intent?.getBooleanExtra("open_widget_picker", false) == true) {
+            "page_detail/${com.nousresearch.dock.ui.PagesPrefs.firstWidgetId(this)}"
+        } else {
+            null
+        }
         setContent {
             DockTheme {
-                AppNavHost()
+                AppNavHost(initialRoute = initialRoute)
             }
         }
     }

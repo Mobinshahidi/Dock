@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,10 +37,15 @@ sealed class Screen(val route: String) {
 
 /**
  * Navigation scaffold — every destination is a real redesign screen.
+ * [initialRoute] lets an external entry point (the screensaver's "+" button)
+ * land straight on a screen.
  */
 @Composable
-fun AppNavHost() {
+fun AppNavHost(initialRoute: String? = null) {
     val nav = rememberNavController()
+    LaunchedEffect(initialRoute) {
+        if (initialRoute != null) nav.navigate(initialRoute)
+    }
     NavHost(
         navController = nav,
         startDestination = Screen.Home.route,

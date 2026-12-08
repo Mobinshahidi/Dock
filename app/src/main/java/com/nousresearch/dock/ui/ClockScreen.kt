@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -256,8 +257,10 @@ fun ClockScreen(nav: NavController) {
                             else -> Alignment.CenterHorizontally
                         },
                     ) {
-                        // Preview mirrors what the screensaver does today:
-                        // style color chain, date/battery colors, font family.
+                        // The preview mirrors every layer the screensaver will
+                        // render: the digit color layer (per-digit overrides the
+                        // style color; uniform uses one color for all glyphs),
+                        // digit shape scales, date/battery colors, font family.
                         val styleColorKey = when (style) {
                             "bubble" -> "clock_color_bubble"
                             "neon" -> "clock_color_neon"
@@ -275,27 +278,58 @@ fun ClockScreen(nav: NavController) {
                             "sans-serif-light", "sans-serif-thin" -> FontFamily.SansSerif
                             else -> WixMadefor
                         }
-                        Text(
-                            timeText,
-                            style = DockType.displayLg.copy(
-                                color = timeColor,
-                                fontFamily = previewFont,
-                                fontWeight = when (font) {
-                                    "sans-serif-light" -> FontWeight.Light
-                                    "sans-serif-thin" -> FontWeight.Thin
-                                    else -> when (style) {
-                                        "bubble" -> FontWeight.Bold
-                                        "neon" -> FontWeight.Medium
-                                        else -> FontWeight.SemiBold
-                                    }
-                                },
-                                letterSpacing = when (style) {
-                                    "bubble" -> 1.5.sp
-                                    "neon" -> 3.sp
-                                    else -> DockType.displayLg.letterSpacing
-                                },
-                            ),
+                        val digitMode = prefs.getString("clock_digit_color_mode", null) ?: "per_digit"
+                        val uniformColor = prefs.getString("clock_color_uniform", null) ?: "#ece9e2"
+                        val digitColors = parseDigitColors(prefs.getString("clock_digit_colors", null))
+                        val shapeMode = prefs.getString("digit_size_mode", null) ?: "per_digit"
+                        val uniformShape = prefs.getInt("digit_shape_uniform", 100)
+                        val shapes = parseShapeMap(prefs)
+                        val glyphStyle = DockType.displayLg.copy(
+                            fontFamily = previewFont,
+                            fontWeight = when (font) {
+                                "sans-serif-light" -> FontWeight.Light
+                                "sans-serif-thin" -> FontWeight.Thin
+                                else -> when (style) {
+                                    "bubble" -> FontWeight.Bold
+                                    "neon" -> FontWeight.Medium
+                                    else -> FontWeight.SemiBold
+                                }
+                            },
+                            letterSpacing = when (style) {
+                                "bubble" -> 1.5.sp
+                                "neon" -> 3.sp
+                                else -> DockType.displayLg.letterSpacing
+                            },
                         )
+                        val perGlyph = digitMode == "per_digit" && is24h && timeText.length == DIGIT_ELS.size
+                        when {
+                            digitMode == "uniform" -> Text(
+                                timeText,
+                                style = glyphStyle.copy(color = parseHex(uniformColor) ?: timeColor),
+                            )
+
+                            perGlyph -> Row {
+                                DIGIT_ELS.forEachIndexed { i, el ->
+                                    val shape = if (shapeMode == "per_digit") {
+                                        shapes[el.id] ?: (100 to 100)
+                                    } else {
+                                        uniformShape to uniformShape
+                                    }
+                                    Text(
+                                        timeText[i].toString(),
+                                        style = glyphStyle.copy(
+                                            color = parseHex(digitColors[el.id] ?: uniformColor) ?: timeColor,
+                                        ),
+                                        modifier = Modifier.graphicsLayer {
+                                            scaleX = shape.first / 100f
+                                            scaleY = shape.second / 100f
+                                        },
+                                    )
+                                }
+                            }
+
+                            else -> Text(timeText, style = glyphStyle.copy(color = timeColor))
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -952,11 +986,11 @@ internal fun HexField(initial: String, onCommit: (String) -> Unit) {
             },
         )
     }
-    // Debounced commit so the dream/settings see a complete, valid hex.
+    // Commit the moment a full valid hex exists — a debounce used to eat the
+    // edit when Done was tapped within the window.
     LaunchedEffect(text) {
         if (isHex(text) && !text.equals(initial, ignoreCase = true)) {
-            delay(600)
-            if (isHex(text)) onCommit(text)
+            onCommit(text)
         }
     }
 }

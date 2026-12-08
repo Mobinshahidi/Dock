@@ -44,7 +44,7 @@ private val DEFAULT_DIGIT_COLORS = mapOf(
     "m2" to "#b5b2a8",
 )
 
-private fun parseDigitColors(raw: String?): Map<String, String> {
+internal fun parseDigitColors(raw: String?): Map<String, String> {
     if (raw.isNullOrBlank()) return DEFAULT_DIGIT_COLORS
     val parsed = raw.split(",").mapNotNull { part ->
         val pieces = part.split(":")

@@ -389,38 +389,84 @@ class WidgetHostManager private constructor(
         }
     }
 
+    /** Vertical scale — falls back to the x scale (S/M/L sets both). */
+    fun slotScaleY(slotIndex: Int): Float {
+        val def = PreferenceManager.getDefaultSharedPreferences(context)
+        def.getFloat("slot_scale_y_${slotIndex + 1}", -1f).let { if (it > 0f) return it }
+        return slotScale(slotIndex)
+    }
+
     /**
-     * Flex layout pass: every bound slot's weight = natural width × scale,
-     * height = natural height × scale (clamped to the rail), unbound slots
-     * collapse (GONE) so the rest expand into the free space.
+     * Flex layout pass, launcher-style: every bound slot gets its natural
+     * size × user scale as a FIXED box (no stretching), the group is
+     * centered by the rail's gravity, and the row shrinks proportionally
+     * only when it would overflow. Unbound slots collapse (GONE).
      */
     fun recomputeSlots() {
         val rail = widgetRail ?: return
         val density = context.resources.displayMetrics.density
+        val gapPx = (12 * density).toInt()
         val railH = rail.layoutParams?.height ?: 0
         val innerH = when {
             rail.height > 0 -> rail.height - rail.paddingTop - rail.paddingBottom
             railH > 0 -> railH - rail.paddingTop - rail.paddingBottom
             else -> 0
         }
+        val railW = when {
+            rail.width > 0 -> rail.width - rail.paddingStart - rail.paddingEnd
+            else -> context.resources.displayMetrics.widthPixels -
+                rail.paddingStart - rail.paddingEnd
+        }
+
+        val bound = (0 until slotCount).filter { hostViews[it] != null }
+        if (bound.isEmpty()) {
+            for (i in 0 until slotCount) {
+                val v = slotViews[i] ?: continue
+                v.visibility = View.GONE
+                (v.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    lp.weight = 0f
+                    lp.width = 0
+                    v.layoutParams = lp
+                }
+            }
+            rail.requestLayout()
+            return
+        }
+
+        val widths = bound.map { i ->
+            val (w, _) = naturalSize(i)
+            (w * slotScale(i) * density).toInt().coerceAtLeast(48)
+        }
+        val heights = bound.map { i ->
+            val (_, h) = naturalSize(i)
+            (h * slotScaleY(i) * density).toInt().coerceAtLeast(48)
+        }
+
+        // Flex-shrink: scale the whole row down only when it overflows.
+        val gaps = gapPx * (bound.size - 1)
+        val sum = widths.sum()
+        val shrink = if (sum + gaps > railW && sum > 0) {
+            (railW - gaps).toFloat() / sum
+        } else 1f
+
         for (i in 0 until slotCount) {
             val container = slotViews[i] ?: continue
             val lp = container.layoutParams as? LinearLayout.LayoutParams ?: continue
-            if (hostViews[i] == null) {
+            val pos = bound.indexOf(i)
+            if (pos < 0) {
                 container.visibility = View.GONE
                 lp.weight = 0f
                 lp.width = 0
+                lp.marginEnd = 0
                 container.layoutParams = lp
                 continue
             }
             container.visibility = View.VISIBLE
-            val (natW, natH) = naturalSize(i)
-            val scale = slotScale(i)
-            lp.width = 0
-            lp.weight = (natW * scale).coerceAtLeast(1f)
-            val wantPx = (natH * scale * density).toInt()
-            lp.height = if (innerH > 0) wantPx.coerceAtMost(innerH) else wantPx
+            lp.weight = 0f
+            lp.width = (widths[pos] * shrink).toInt().coerceAtLeast(32)
+            lp.height = if (innerH > 0) heights[pos].coerceAtMost(innerH) else heights[pos]
             lp.gravity = android.view.Gravity.CENTER_VERTICAL
+            lp.marginEnd = if (pos < bound.size - 1) gapPx else 0
             container.layoutParams = lp
         }
         rail.requestLayout()
@@ -474,21 +520,27 @@ class WidgetHostManager private constructor(
     }
 
     /**
-     * Commit a resize gesture from the rail: the visual factor multiplies the
-     * persisted scale, the temporary view scale is cleared, cells re-flow and
-     * the provider re-renders at the new size.
+     * Commit a resize gesture from the rail: the visual factors multiply the
+     * persisted x/y scales, the temporary view transform is cleared, cells
+     * re-flow and the provider re-renders at the new size.
      */
-    fun persistScaleFromVisual(slotIndex: Int, visualFactor: Float) {
+    fun persistScaleFromVisual(slotIndex: Int, visualFactorX: Float, visualFactorY: Float) {
         val def = PreferenceManager.getDefaultSharedPreferences(context)
-        val next = (slotScale(slotIndex) * visualFactor).coerceIn(0.4f, 2.6f)
-        def.edit().putFloat("slot_scale_${slotIndex + 1}", next).apply()
+        val nextX = (slotScale(slotIndex) * visualFactorX).coerceIn(0.4f, 2.6f)
+        val nextY = (slotScaleY(slotIndex) * visualFactorY).coerceIn(0.4f, 2.6f)
+        def.edit()
+            .putFloat("slot_scale_${slotIndex + 1}", nextX)
+            .putFloat("slot_scale_y_${slotIndex + 1}", nextY)
+            .apply()
         (widgetRail?.getChildAt(slotIndex) as? View)?.let {
             it.scaleX = 1f
             it.scaleY = 1f
+            it.pivotX = it.width / 2f
+            it.pivotY = it.height / 2f
         }
         recomputeSlots()
         pushWidgetOptions(slotIndex)
-        Log.d(TAG, "persistScaleFromVisual: slot=$slotIndex scale=$next")
+        Log.d(TAG, "persistScaleFromVisual: slot=$slotIndex scale=${nextX}x${nextY}")
     }
 
     /** Whether widgets are allowed in the current orientation. */
