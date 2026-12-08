@@ -104,7 +104,9 @@ fun PhotosScreen(nav: NavController) {
     // Decode thumbnails off the main thread whenever the set changes.
     LaunchedEffect(uris) {
         bitmaps = withContext(Dispatchers.IO) {
-            uris.associateWith { loadThumb(ctx, Uri.parse(it)) }
+            uris.mapNotNull { u ->
+                loadThumb(ctx, Uri.parse(u))?.let { bitmap -> u to bitmap }
+            }.toMap()
         }
     }
 
@@ -377,7 +379,7 @@ fun PhotosScreen(nav: NavController) {
 
 /** Panel card wrapper shared by the Photos screen. */
 @Composable
-private fun SectionPanel(content: @Composable Column.() -> Unit) {
+private fun SectionPanel(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()

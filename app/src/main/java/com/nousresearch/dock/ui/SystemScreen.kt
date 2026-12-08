@@ -271,7 +271,7 @@ fun SystemScreen(nav: NavController) {
                             toast("OLED true-black " + (if (value) "enabled" else "disabled"))
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
 
                     // Night dim
                     Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -316,7 +316,7 @@ fun SystemScreen(nav: NavController) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
 
                     // Brightness override
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -552,7 +552,7 @@ fun SystemScreen(nav: NavController) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
                     // Auto-check switch
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -684,7 +684,7 @@ fun SystemScreen(nav: NavController) {
                         }
                         SymbolsIcon("system_update", size = 22.dp, color = Dock.AccentInk)
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             "What's new in ${release.tag}:",
@@ -697,7 +697,7 @@ fun SystemScreen(nav: NavController) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -777,7 +777,7 @@ fun SystemScreen(nav: NavController) {
                             color = Dock.Mid,
                         )
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             "1. Open Android Display → Screen saver and select Dock.",
@@ -823,7 +823,7 @@ fun SystemScreen(nav: NavController) {
                             Text("Copy ADB", style = DockType.labelMd, color = Dock.Ink)
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
+                    Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(Dock.Rule))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

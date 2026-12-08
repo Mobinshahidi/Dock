@@ -629,10 +629,9 @@ class DockDreamService : DreamService() {
         // Battery-saver preset caps everything at 10% — including the
         // "leave system default" case (checklist: "Cap brightness at 10%").
         if (prefs.getBoolean("battery_saver_preset", true)) {
-            minOf(if (base < 0f) 1f else base, 0.10f)
-        } else {
-            base
+            return minOf(if (base < 0f) 1f else base, 0.10f)
         }
+        return base
     }
 
     // ------------------------------------------------------------------
