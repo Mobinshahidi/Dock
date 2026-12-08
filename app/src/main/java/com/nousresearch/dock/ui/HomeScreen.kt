@@ -1,11 +1,17 @@
 package com.nousresearch.dock.ui
 
+import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.BatteryManager
 import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,23 +68,26 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(ctx) }
     // Local alias so bare getString(...) works inside this composable.
     val getString: (Int) -> String = ctx::getString
+    // Re-read everything pref-backed when returning from system screensaver
+    // setup or classic settings — no more "close and reopen the app".
+    val resumeTick = rememberResumeTick()
 
-    val nightDim = remember { mutableStateOf(prefs.getBoolean(getString(R.string.pref_key_night_dim), true)) }
-    val oled = remember { mutableStateOf(prefs.getBoolean(getString(R.string.pref_key_oled_mode), false)) }
-    val swipe = remember { mutableStateOf(prefs.getBoolean("swipe_enabled", true)) }
+    val nightDim = remember(resumeTick) { mutableStateOf(prefs.getBoolean(getString(R.string.pref_key_night_dim), true)) }
+    val oled = remember(resumeTick) { mutableStateOf(prefs.getBoolean(getString(R.string.pref_key_oled_mode), false)) }
+    val swipe = remember(resumeTick) { mutableStateOf(prefs.getBoolean("swipe_enabled", true)) }
     var snackbarMsg by remember { mutableStateOf<String?>(null) }
 
     val version = remember {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
             .getOrNull() ?: ""
     }
-    val batteryPct = remember {
+    val batteryPct = remember(resumeTick) {
         val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         if (level >= 0 && scale > 0) level * 100 / scale else -1
     }
-    val screensaverActive = remember {
+    val screensaverActive = remember(resumeTick) {
         val components = AndroidSettings.Secure.getString(
             ctx.contentResolver, "screensaver_components"
         ) ?: ""
@@ -170,7 +179,24 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("v$version", style = DockType.monoSm, color = Dock.Mid)
                 }
-                CircleIconButton("verified_user") { onOpenClassic() }
+                // Update-notification permission (POST_NOTIFICATIONS, asked at
+                // runtime on Android 13+). Classic settings moved to the footer.
+                val notifLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    snackbarMsg = if (granted) "Update notifications enabled"
+                    else "Notifications stay off"
+                }
+                CircleIconButton("notifications") {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        snackbarMsg = "Update notifications enabled"
+                    }
+                }
             }
 
             // ---- Hero live preview ----
@@ -344,6 +370,21 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
                     title = "System",
                     subtitle = systemSummary(prefs, getString),
                 ) { nav.navigate(Screen.System.route) }
+            }
+
+            // Transitional: classic settings stay reachable here until the
+            // Clock/Photos/System screens land (phases 3–4).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Dock.Panel)
+                    .border(1.dp, Dock.Rule, RoundedCornerShape(12.dp))
+                    .clickable { onOpenClassic() }
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text("Open classic settings", style = DockType.labelMd, color = Dock.Mid)
             }
         }
 

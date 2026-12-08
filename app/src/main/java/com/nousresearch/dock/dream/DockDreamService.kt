@@ -32,6 +32,7 @@ import com.nousresearch.dock.dream.pages.ClockPage
 import com.nousresearch.dock.dream.pages.DreamPage
 import com.nousresearch.dock.dream.pages.PhotosPage
 import com.nousresearch.dock.dream.pages.ViewListAdapter
+import com.nousresearch.dock.ui.PagesPrefs
 import com.nousresearch.dock.dream.pages.WidgetsPage
 import com.nousresearch.dock.slideshow.PhotoSlideshowManager
 import com.nousresearch.dock.widget.WidgetHostManager
@@ -58,6 +59,9 @@ class DockDreamService : DreamService() {
     private var pager: ViewPager2? = null
     private var pages: List<DreamPage> = emptyList()
     private var clockPage: ClockPage? = null
+    // Positions in the built sequence (-1 when the page is excluded).
+    private var widgetsPageIndex = 0
+    private var clockPageIndex = -1
     private var dreaming = false
 
     // Battery overlay (lives on the root, above the pager, so it does not move with swipes)
@@ -95,7 +99,7 @@ class DockDreamService : DreamService() {
             if (now - lastShakeTriggerMs < 250) return
             lastShakeTriggerMs = now
             // Only worth wobbling when the clock page is the one showing.
-            if (pager?.currentItem == PAGE_CLOCK && ::clockDisplay.isInitialized) {
+            if (pager?.currentItem == clockPageIndex && ::clockDisplay.isInitialized) {
                 val g = SensorManager.GRAVITY_EARTH
                 clockDisplay.onShake(x / g, y / g)
             }
@@ -236,25 +240,43 @@ class DockDreamService : DreamService() {
         batteryStatus = findViewById(R.id.battery_status)
 
         val isLandscape = actualOrientation == Configuration.ORIENTATION_LANDSCAPE
-        pages = listOf(
-            WidgetsPage(displayContext, isLandscape),
-            PhotosPage(displayContext),
-            ClockPage(displayContext)
-        )
-        clockPage = pages[PAGE_CLOCK] as ClockPage
-        clockContainer = clockPage!!.clockContainer
-        clockDisplay = clockPage!!.clockDisplay
-        dateDisplay = clockPage!!.dateDisplay
+
+        // Sequence comes from the Pages settings: order + include flags decide
+        // which of the three real page types the dream shows. Only the first
+        // widget page renders for now — extra widget pages land with the
+        // dream phase.
+        val order = PagesPrefs.order(prefs)
+        val built = ArrayList<DreamPage>(order.size)
+        order.forEach { id ->
+            when (id) {
+                PagesPrefs.ID_CLOCK ->
+                    if (PagesPrefs.clockEnabled(prefs)) built.add(ClockPage(displayContext))
+                PagesPrefs.ID_PHOTOS ->
+                    if (PagesPrefs.photosEnabled(prefs)) built.add(PhotosPage(displayContext))
+                else ->
+                    if (id == PagesPrefs.firstWidgetId(prefs)) built.add(WidgetsPage(displayContext, isLandscape))
+            }
+        }
+        if (built.isEmpty()) built.add(WidgetsPage(displayContext, isLandscape))
+        pages = built
+        widgetsPageIndex = built.indexOfFirst { it is WidgetsPage }
+        clockPageIndex = built.indexOfFirst { it is ClockPage }
+        clockPage = built.getOrNull(clockPageIndex) as? ClockPage
+        clockPage?.let {
+            clockContainer = it.clockContainer
+            clockDisplay = it.clockDisplay
+            dateDisplay = it.dateDisplay
+        }
 
         slideshowManager = PhotoSlideshowManager.getInstance(this)
         widgetHostManager = WidgetHostManager.getInstance(this)
 
-        pager.adapter = ViewListAdapter(pages.map { it.view })
+        pager.adapter = ViewListAdapter(built.map { it.view })
         // Keep every page alive so a swipe never rebuilds widgets or photos.
-        pager.offscreenPageLimit = pages.size - 1
+        pager.offscreenPageLimit = (built.size - 1).coerceAtLeast(1)
 
         // Widgets handle their own taps, so the exit gesture is left off that page.
-        root?.onDoubleTap = { if (pager.currentItem != PAGE_WIDGETS) wakeUp() }
+        root?.onDoubleTap = { if (pager.currentItem != widgetsPageIndex) wakeUp() }
 
         applyBackgroundColor()
         applyBrightnessOverride()
@@ -262,12 +284,28 @@ class DockDreamService : DreamService() {
 
     private fun startPages() {
         val pager = pager ?: return
-        val last = prefs.getInt(KEY_LAST_PAGE, PAGE_CLOCK).coerceIn(0, pages.size - 1)
-        pager.setCurrentItem(last, false)
+        if (pages.isEmpty()) return
+        // Swipe master switch from the Pages settings.
+        pager.isUserInputEnabled = PagesPrefs.swipeEnabled(prefs)
+        val target = if (!PagesPrefs.swipeEnabled(prefs)) {
+            // Single landing page: always open on the chosen page.
+            landingIndex().coerceAtLeast(0)
+        } else {
+            val default = clockPageIndex.takeIf { it >= 0 } ?: 0
+            prefs.getInt(KEY_LAST_PAGE, default).coerceIn(0, pages.size - 1)
+        }
+        pager.setCurrentItem(target, false)
         pageCallback.reset()
         pager.registerOnPageChangeCallback(pageCallback)
         // Registering does not report the page already showing.
-        pageCallback.onPageSelected(last)
+        pageCallback.onPageSelected(target)
+    }
+
+    /** Maps the landing-page pref id onto the built page list. */
+    private fun landingIndex(): Int = when (PagesPrefs.landingPageId(prefs)) {
+        PagesPrefs.ID_CLOCK -> pages.indexOfFirst { it is ClockPage }
+        PagesPrefs.ID_PHOTOS -> pages.indexOfFirst { it is PhotosPage }
+        else -> pages.indexOfFirst { it is WidgetsPage }
     }
 
     private fun stopPages() {
@@ -284,6 +322,7 @@ class DockDreamService : DreamService() {
     // ------------------------------------------------------------------
 
     private fun applyClockPosition() {
+        if (!::clockDisplay.isInitialized) return
         val position = prefs.getString(
             getString(R.string.pref_key_clock_position), "left"
         ) ?: "left"
@@ -306,6 +345,7 @@ class DockDreamService : DreamService() {
     }
 
     private fun applyClockCustomization() {
+        if (!::clockDisplay.isInitialized) return
         val clockPercent = prefs.getInt(getString(R.string.pref_key_clock_font_size), 100)
         val fontOption = prefs.getString(getString(R.string.pref_key_clock_font), "default") ?: "default"
         val animEnabled = prefs.getBoolean(getString(R.string.pref_key_transition_animation), true)
@@ -445,8 +485,10 @@ class DockDreamService : DreamService() {
             getString(R.string.pref_key_battery_enabled), true
         )
 
-        // Date visibility
-        dateDisplay.visibility = if (showDate) View.VISIBLE else View.GONE
+        // Date visibility (absent when the Clock page is excluded)
+        if (::dateDisplay.isInitialized) {
+            dateDisplay.visibility = if (showDate) View.VISIBLE else View.GONE
+        }
 
         // Battery visibility
         batteryStatus.visibility = if (batteryEnabled) View.VISIBLE else View.GONE
@@ -607,8 +649,6 @@ class DockDreamService : DreamService() {
     }
 
     private companion object {
-        const val PAGE_WIDGETS = 0
-        const val PAGE_CLOCK = 2
         const val KEY_LAST_PAGE = "dream_last_page"
     }
 }

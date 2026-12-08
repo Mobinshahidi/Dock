@@ -58,9 +58,11 @@ private data class Confirm(
 fun PagesScreen(nav: NavController) {
     val ctx = LocalContext.current
     val prefs = remember { PagesPrefs.prefs(ctx) }
-    var sequence by remember { mutableStateOf(buildSequence(ctx)) }
-    var swipe by remember { mutableStateOf(PagesPrefs.swipeEnabled(prefs)) }
-    var landing by remember { mutableStateOf(PagesPrefs.landingPageId(prefs)) }
+    // External changes (classic settings round trips) refresh on resume.
+    val resumeTick = rememberResumeTick()
+    var sequence by remember(resumeTick) { mutableStateOf(buildSequence(ctx)) }
+    var swipe by remember(resumeTick) { mutableStateOf(PagesPrefs.swipeEnabled(prefs)) }
+    var landing by remember(resumeTick) { mutableStateOf(PagesPrefs.landingPageId(prefs)) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
 

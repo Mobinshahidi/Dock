@@ -22,12 +22,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.nousresearch.dock.ui.theme.Dock
 import com.nousresearch.dock.ui.theme.DockType
 
@@ -254,4 +261,23 @@ fun DockSwitch(on: Boolean, modifier: Modifier = Modifier, onCheckedChange: (Boo
                 .background(if (on) Dock.OnAccent else Dock.Mid)
         )
     }
+}
+
+/**
+ * Increments every time the host activity resumes, so screens can re-read
+ * prefs changed while they were backgrounded (system screensaver setup,
+ * classic-settings round trips, widget-bind consent dialogs).
+ */
+@Composable
+fun rememberResumeTick(): Int {
+    val owner = LocalLifecycleOwner.current
+    var tick by remember { mutableStateOf(0) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return tick
 }

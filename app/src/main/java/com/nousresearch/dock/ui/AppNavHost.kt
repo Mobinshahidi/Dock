@@ -1,5 +1,9 @@
 package com.nousresearch.dock.ui
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +42,16 @@ sealed class Screen(val route: String) {
 @Composable
 fun AppNavHost(onOpenClassic: () -> Unit) {
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = Screen.Home.route) {
+    NavHost(
+        navController = nav,
+        startDestination = Screen.Home.route,
+        // Clean push navigation: new screen slides in from the right while the
+        // old one slides out left — no crossfade "merge" flash.
+        enterTransition = { slideInHorizontally(initialOffsetX = { it }) + fadeIn() },
+        exitTransition = { slideOutHorizontally(targetOffsetX = { -it }) + fadeOut() },
+        popEnterTransition = { slideInHorizontally(initialOffsetX = { -it }) + fadeIn() },
+        popExitTransition = { slideOutHorizontally(targetOffsetX = { it }) + fadeOut() },
+    ) {
         composable(Screen.Home.route) { HomeScreen(nav = nav, onOpenClassic = onOpenClassic) }
         composable(Screen.Pages.route) {
             PagesScreen(nav = nav)

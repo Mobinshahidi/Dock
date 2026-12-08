@@ -79,8 +79,12 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     val displayNum = remember(pageId) {
         buildSequence(ctx).firstOrNull { it.id == pageId }?.displayNum ?: pageNum
     }
-
-    var slots by remember { mutableStateOf(loadSlots(ctx, pageNum)) }
+    // External changes (classic settings, bind consent) refresh on resume.
+    val resumeTick = rememberResumeTick()
+    var slots by remember(resumeTick) { mutableStateOf(loadSlots(ctx, pageNum)) }
+    var guideDismissed by remember {
+        mutableStateOf(PagesPrefs.prefs(ctx).getBoolean("page_detail_guide_dismissed", false))
+    }
     var snackbar by remember { mutableStateOf<String?>(null) }
     var pickerSlot by remember { mutableStateOf<Int?>(null) }
     var removeTarget by remember { mutableStateOf<RemoveTarget?>(null) }
@@ -167,6 +171,58 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
+                }
+            }
+
+            // ---- First-run guide (Q: how do pages / slots work?) ----
+            if (!guideDismissed) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Card12)
+                        .background(Dock.AccentSoft)
+                        .border(1.dp, Dock.Accent, Card12)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SymbolsIcon("info", size = 18.dp, color = Dock.AccentInk)
+                        Text("How pages work", style = DockType.titleMd, color = Dock.Ink)
+                    }
+                    Text(
+                        "Each page holds up to 3 widgets, shown side by side while " +
+                            "charging. Swipe left or right on the screensaver to move " +
+                            "between pages. Clock and Photos are full-screen pages you " +
+                            "can include from the Pages list. Auto arrangement follows " +
+                            "your widget count — add or remove widgets and the layout " +
+                            "follows.",
+                        style = DockType.bodySm,
+                        color = Dock.Mid,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Dock.Accent)
+                                .clickable {
+                                    prefs.edit()
+                                        .putBoolean("page_detail_guide_dismissed", true)
+                                        .apply()
+                                    guideDismissed = true
+                                }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Got it", style = DockType.labelMd, color = Dock.OnAccent)
+                        }
+                    }
                 }
             }
 
