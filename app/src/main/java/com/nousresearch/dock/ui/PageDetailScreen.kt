@@ -573,7 +573,7 @@ private fun loadIcon(
     ctx: android.content.Context,
     info: AppWidgetProviderInfo,
 ): Drawable? = try {
-    info.loadIcon(ctx)
+    info.loadIcon(ctx, ctx.resources.displayMetrics.densityDpi)
 } catch (e: Exception) {
     null
 }
@@ -591,7 +591,7 @@ private fun loadSlots(ctx: android.content.Context, pageNum: Int): List<SlotView
             null
         } ?: slot.provider?.packageName ?: "Widget"
         val icon = try {
-            info?.loadIcon(ctx)
+            info?.loadIcon(ctx, ctx.resources.displayMetrics.densityDpi)
         } catch (e: Exception) {
             null
         }
