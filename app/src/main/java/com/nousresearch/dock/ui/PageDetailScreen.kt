@@ -266,6 +266,31 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 }
             }
 
+            // ---- Orientation (the classic portrait/landscape switches) ----
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabelCaps("Orientation")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Card12)
+                        .background(Dock.Panel)
+                        .border(1.dp, Dock.Rule, Card12)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OrientationSwitch(
+                        title = "Show in portrait",
+                        sub = "Widgets when the phone is upright",
+                        key = "widget_show_portrait",
+                    )
+                    OrientationSwitch(
+                        title = "Show in landscape",
+                        sub = "Widgets when the phone is turned sideways",
+                        key = "widget_show_landscape",
+                    )
+                }
+            }
+
             // ---- Slots ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LabelCaps("Widget slots (max 3)")
@@ -434,6 +459,30 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 DialogAction(label = "Cancel", filled = false) { removeTarget = null }
             },
         )
+    }
+}
+
+@Composable
+private fun OrientationSwitch(title: String, sub: String, key: String) {
+    val ctx = LocalContext.current
+    val prefs = remember { PagesPrefs.prefs(ctx) }
+    var checked by remember { mutableStateOf(prefs.getBoolean(key, true)) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = DockType.titleMd, color = Dock.Ink)
+            Text(sub, style = DockType.bodySm, color = Dock.Mid)
+        }
+        DockSwitch(on = checked) { value ->
+            checked = value
+            prefs.edit().putBoolean(key, value).apply()
+        }
     }
 }
 

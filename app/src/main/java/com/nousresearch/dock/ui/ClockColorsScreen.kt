@@ -78,6 +78,7 @@ fun ClockColorsScreen(nav: NavController) {
         mutableStateOf(parseDigitColors(prefs.getString("clock_digit_colors", null)))
     }
     var selectedId by remember { mutableStateOf("h1") }
+    var pickerTarget by remember { mutableStateOf<String?>(null) }
 
     val selected = DIGIT_ELS.first { it.id == selectedId }
     val selectedColor = colors[selectedId] ?: "#ece9e2"
@@ -291,6 +292,7 @@ fun ClockColorsScreen(nav: NavController) {
                                 uniformColor = hex.lowercase(Locale.getDefault())
                                 persist()
                             }
+                            PaletteButton { pickerTarget = "uniform" }
                         }
                     }
                 }
@@ -359,11 +361,27 @@ fun ClockColorsScreen(nav: NavController) {
                                 colors = colors + (selectedId to hex.lowercase(Locale.getDefault()))
                                 persist()
                             }
+                            PaletteButton { pickerTarget = selectedId }
                         }
                     }
 
                     // Actions
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Dock.Panel)
+                                .border(1.dp, Dock.Rule2, RoundedCornerShape(999.dp))
+                                .clickable {
+                                    colors = DIGIT_ELS.associate { it.id to randomHex() }
+                                    persist()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Random", style = DockType.labelMd, color = Dock.Ink)
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -404,6 +422,42 @@ fun ClockColorsScreen(nav: NavController) {
                 }
             }
         }
+    }
+
+    // ---- Full color picker ----
+    pickerTarget?.let { target ->
+        val initialHex = if (target == "uniform") uniformColor else (colors[target] ?: "#ece9e2")
+        ColorPickerDialog(
+            initial = initialHex,
+            onDismiss = { pickerTarget = null },
+            onConfirm = { hex ->
+                val value = hex.lowercase(Locale.getDefault())
+                if (target == "uniform") {
+                    uniformColor = value
+                } else {
+                    colors = colors + (target to value)
+                }
+                persist()
+                pickerTarget = null
+            },
+        )
+    }
+}
+
+private fun randomHex(): String = String.format(Locale.US, "#%06x", (0..0xFFFFFF).random())
+
+@Composable
+private fun PaletteButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Dock.Sunk)
+            .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        SymbolsIcon("palette", size = 18.dp, color = Dock.Mid)
     }
 }
 

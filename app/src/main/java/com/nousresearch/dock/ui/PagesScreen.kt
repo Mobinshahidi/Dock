@@ -294,10 +294,10 @@ fun PagesScreen(nav: NavController) {
                                     toast(page.name + (if (value) " included" else " excluded"))
                                 }
                             },
-                            onOpen = {
-                                if (page.kind == PageSpec.Kind.WIDGETS) {
-                                    nav.navigate("page_detail/${page.id}")
-                                }
+                            onOpen = if (page.kind == PageSpec.Kind.WIDGETS && widgetCount > 1) {
+                                { nav.navigate("page_detail/${page.id}") }
+                            } else {
+                                null
                             },
                         )
                     }
@@ -398,8 +398,8 @@ private fun SequenceCard(
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
     onToggleInclude: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-) {
+    onOpen: (() -> Unit)?,
+    ) {
     val isWidget = page.kind == PageSpec.Kind.WIDGETS
     Row(
         modifier = Modifier
@@ -418,11 +418,15 @@ private fun SequenceCard(
             MoveButton("arrow_downward", disabled = index == total - 1) { onMove(1) }
         }
 
-        // Title + summary
+        // Title + summary. With a single widget page the edit entry point
+        // is the Home "Widget pages" card — no duplicate tap target here.
         Column(
             modifier = Modifier
                 .weight(1f)
-                .then(if (isWidget) Modifier.clickable(onClick = onOpen) else Modifier),
+                .then(
+                    if (isWidget && onOpen != null) Modifier.clickable(onClick = onOpen)
+                    else Modifier
+                ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -442,7 +446,7 @@ private fun SequenceCard(
                 )
             }
             Text(
-                if (isWidget) "${page.summary} · Tap to edit" else page.summary,
+                if (isWidget && onOpen != null) "${page.summary} · Tap to edit" else page.summary,
                 style = DockType.bodySm,
                 color = if (isWidget && page.summary == "Empty") Dock.AccentInk else Dock.Mid,
             )

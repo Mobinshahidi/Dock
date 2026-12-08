@@ -142,6 +142,7 @@ fun ClockScreen(nav: NavController) {
     }
     var shakeWobble by remember(resumeTick) { mutableStateOf(prefs.getBoolean("shake_wobble", false)) }
     var openColorRow by remember { mutableStateOf(-1) }
+    var pickerRow by remember { mutableStateOf(-1) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     val customFontPath = prefs.getString(getString(com.nousresearch.dock.R.string.pref_key_clock_font_file), null)
     val customLoaded = remember(resumeTick, customFontPath) { !customFontPath.isNullOrBlank() }
@@ -255,15 +256,38 @@ fun ClockScreen(nav: NavController) {
                             else -> Alignment.CenterHorizontally
                         },
                     ) {
+                        // Preview mirrors what the screensaver does today:
+                        // style color chain, date/battery colors, font family.
+                        val styleColorKey = when (style) {
+                            "bubble" -> "clock_color_bubble"
+                            "neon" -> "clock_color_neon"
+                            "gradient" -> "clock_color_gradient"
+                            "mono" -> "clock_color_mono"
+                            "outline" -> "clock_color_outline"
+                            else -> "clock_color_normal"
+                        }
+                        val timeColor = parseHex(colorValues[styleColorKey] ?: universalColor) ?: Dock.Accent
+                        val dateColor = parseHex(colorValues["date_color"] ?: universalColor) ?: Dock.Mid
+                        val batteryColor = parseHex(colorValues["battery_color"] ?: universalColor) ?: Dock.AccentInk
+                        val previewFont = when (font) {
+                            "monospace" -> SourceCodePro
+                            "serif" -> FontFamily.Serif
+                            "sans-serif-light", "sans-serif-thin" -> FontFamily.SansSerif
+                            else -> WixMadefor
+                        }
                         Text(
                             timeText,
                             style = DockType.displayLg.copy(
-                                color = Dock.Accent,
-                                fontFamily = if (style == "mono") SourceCodePro else WixMadefor,
-                                fontWeight = when (style) {
-                                    "bubble" -> FontWeight.Bold
-                                    "neon" -> FontWeight.Medium
-                                    else -> FontWeight.SemiBold
+                                color = timeColor,
+                                fontFamily = previewFont,
+                                fontWeight = when (font) {
+                                    "sans-serif-light" -> FontWeight.Light
+                                    "sans-serif-thin" -> FontWeight.Thin
+                                    else -> when (style) {
+                                        "bubble" -> FontWeight.Bold
+                                        "neon" -> FontWeight.Medium
+                                        else -> FontWeight.SemiBold
+                                    }
                                 },
                                 letterSpacing = when (style) {
                                     "bubble" -> 1.5.sp
@@ -278,18 +302,18 @@ fun ClockScreen(nav: NavController) {
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             if (showDate) {
-                                Text(dateText, style = DockType.bodySm, color = Dock.Mid)
+                                Text(dateText, style = DockType.bodySm, color = dateColor)
                             }
                             if (showBattery && batteryPct >= 0) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SymbolsIcon("battery_charging_full", size = 15.dp, color = Dock.AccentInk)
+                                    SymbolsIcon("battery_charging_full", size = 15.dp, color = batteryColor)
                                     Text(
                                         "$batteryPct%",
                                         style = DockType.bodySm,
-                                        color = Dock.AccentInk,
+                                        color = batteryColor,
                                     )
                                 }
                             }
@@ -624,13 +648,29 @@ fun ClockScreen(nav: NavController) {
                                                 )
                                             }
                                         }
-                                        HexField(
-                                            initial = value,
-                                            onCommit = { hex ->
-                                                colorValues = colorValues + (row.key to hex.lowercase(Locale.getDefault()))
-                                                prefs.edit().putString(row.key, hex.lowercase(Locale.getDefault())).apply()
-                                            },
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            HexField(
+                                                initial = value,
+                                                onCommit = { hex ->
+                                                    colorValues = colorValues + (row.key to hex.lowercase(Locale.getDefault()))
+                                                    prefs.edit().putString(row.key, hex.lowercase(Locale.getDefault())).apply()
+                                                },
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(Dock.Sunk)
+                                                    .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+                                                    .clickable { pickerRow = index },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                SymbolsIcon("palette", size = 18.dp, color = Dock.Mid)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -720,6 +760,20 @@ fun ClockScreen(nav: NavController) {
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 16.dp)
                 .widthIn(max = 380.dp),
+        )
+    }
+
+    // ---- Full color picker (row palette button) ----
+    if (pickerRow in CLOCK_COLOR_ROWS.indices) {
+        val row = CLOCK_COLOR_ROWS[pickerRow]
+        ColorPickerDialog(
+            initial = colorValues[row.key] ?: universalColor,
+            onDismiss = { pickerRow = -1 },
+            onConfirm = { hex ->
+                colorValues = colorValues + (row.key to hex)
+                prefs.edit().putString(row.key, hex).apply()
+                pickerRow = -1
+            },
         )
     }
 }
