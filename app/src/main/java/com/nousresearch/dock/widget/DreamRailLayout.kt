@@ -54,7 +54,7 @@ class DreamRailLayout(context: Context, attrs: AttributeSet?) : LinearLayout(con
     private val cornerPx = 30f * density
 
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Dock.Mid
+        color = argb(Dock.Mid)
         textSize = 13f * density
         textAlign = Paint.Align.CENTER
     }
@@ -62,6 +62,14 @@ class DreamRailLayout(context: Context, attrs: AttributeSet?) : LinearLayout(con
         style = Paint.Style.STROKE
         strokeWidth = 3f * density
     }
+
+    private fun argb(c: androidx.compose.ui.graphics.Color): Int =
+        AndroidColor.argb(
+            (c.alpha * 255).toInt(),
+            (c.red * 255).toInt(),
+            (c.green * 255).toInt(),
+            (c.blue * 255).toInt(),
+        )
 
     private val detector = GestureDetector(
         context,
@@ -276,9 +284,9 @@ class DreamRailLayout(context: Context, attrs: AttributeSet?) : LinearLayout(con
             val halfH = (c.height * scale) / 2f - c.height / 2f
             val right = c.left + c.translationX + c.width + halfW
             val bottom = c.top + c.translationY + c.height + halfH
-            handlePaint.color = Dock.Accent
+            handlePaint.color = argb(Dock.Accent)
             canvas.drawCircle(right - 6f * density, bottom - 6f * density, 7f * density, handlePaint)
-            handlePaint.color = Dock.OnAccent
+            handlePaint.color = argb(Dock.OnAccent)
             canvas.drawCircle(right - 6f * density, bottom - 6f * density, 3.5f * density, handlePaint)
         }
 
