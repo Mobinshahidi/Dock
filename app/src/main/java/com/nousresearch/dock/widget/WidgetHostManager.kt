@@ -110,6 +110,7 @@ class WidgetHostManager private constructor(
 
     /** Enable/disable widgets entirely. When disabled, views are hidden. */
     fun setEnabled(enabled: Boolean) {
+        Log.d(TAG, "setEnabled: $enabled (was $isEnabled)")
         isEnabled = enabled
         persistEnabled()
         if (enabled) {
@@ -440,14 +441,18 @@ class WidgetHostManager private constructor(
     private fun isOrientationAllowed(): Boolean {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val key = if (currentIsLandscape) "widget_show_landscape" else "widget_show_portrait"
-        return prefs.getBoolean(key, true)
+        val allowed = prefs.getBoolean(key, true)
+        Log.d(TAG, "isOrientationAllowed: key=$key value=$allowed landscape=$currentIsLandscape")
+        return allowed
     }
 
     private fun showRail() {
         if (!isOrientationAllowed()) {
+            Log.d(TAG, "showRail: GONE (orientation not allowed)")
             widgetRail?.visibility = View.GONE
             return
         }
+        Log.d(TAG, "showRail: VISIBLE rail=$widgetRail enabled=$isEnabled")
         widgetRail?.visibility = View.VISIBLE
         for (i in 0 until slotCount) {
             slotViews[i]?.visibility = View.VISIBLE
@@ -455,6 +460,7 @@ class WidgetHostManager private constructor(
     }
 
     private fun hideRail() {
+        Log.d(TAG, "hideRail: GONE (enabled=$isEnabled)")
         widgetRail?.visibility = View.GONE
         for (i in 0 until slotCount) {
             slotViews[i]?.visibility = View.GONE
