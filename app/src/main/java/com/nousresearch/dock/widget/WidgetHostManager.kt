@@ -66,7 +66,8 @@ class WidgetHostManager private constructor(
     private val hostViews = arrayOfNulls<AppWidgetHostView>(MAX_SLOTS)
 
     // State
-    private var slotCount = 1
+    var slotCount = 1
+        private set
     private var isEnabled = true
     private var isStarted = false
     private var currentIsLandscape = false

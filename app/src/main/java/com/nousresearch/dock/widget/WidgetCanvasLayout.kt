@@ -234,10 +234,10 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             var h = (rect[3] * manager.slotScaleY(i) * ch).roundToInt().coerceAtLeast(minPx)
             var l = (rect[0] * cw).roundToInt()
             var t = (rect[1] * ch).roundToInt()
-            w = w.coerceAtMost(cw)
-            h = h.coerceAtMost(ch)
-            l = l.coerceIn(0, cw - w)
-            t = t.coerceIn(0, ch - h)
+            w = w.coerceAtMost(canvasW())
+            h = h.coerceAtMost(canvasH())
+            l = l.coerceIn(0, canvasW() - w)
+            t = t.coerceIn(0, canvasH() - h)
             val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
             lp.leftMargin = l
             lp.topMargin = t
@@ -359,12 +359,20 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun moveTo(x: Float, y: Float) {
         val child = slotChild(moveSlot) ?: return
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
-        var l = (startL + (x - downX)).coerceIn(0, canvasW() - lp.width)
-        var t = (startT + (y - downY)).coerceIn(0, canvasH() - lp.height)
+        val maxL = (canvasW() - lp.width).coerceAtLeast(0)
+        val maxT = (canvasH() - lp.height).coerceAtLeast(0)
+        var l = (startL + (x - downX)).coerceIn(0f, maxL.toFloat())
+        var t = (startT + (y - downY)).coerceIn(0f, maxT.toFloat())
         var guideV = Float.NaN
         var guideH = Float.NaN
-        snap(l, lp.width, vTargets(moveSlot)).let { (s, g) -> l = s.roundToInt().coerceIn(0, canvasW() - lp.width); guideV = g }
-        snap(t, lp.height, hTargets(moveSlot)).let { (s, g) -> t = s.roundToInt().coerceIn(0, canvasH() - lp.height); guideH = g }
+        snap(l, lp.width, vTargets(moveSlot)).let { (s, g) ->
+            l = s.roundToInt().coerceIn(0, maxL).toFloat()
+            guideV = g
+        }
+        snap(t, lp.height, hTargets(moveSlot)).let { (s, g) ->
+            t = s.roundToInt().coerceIn(0, maxT).toFloat()
+            guideH = g
+        }
         val snappedV = !guideV.isNaN()
         val snappedH = !guideH.isNaN()
         if (snappedV || snappedH) {
@@ -373,9 +381,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         }
         snapVGuide = guideV
         snapHGuide = guideH
-        if (lp.leftMargin != l || lp.topMargin != t) {
-            lp.leftMargin = l
-            lp.topMargin = t
+        val li = l.roundToInt()
+        val ti = t.roundToInt()
+        if (lp.leftMargin != li || lp.topMargin != ti) {
+            lp.leftMargin = li
+            lp.topMargin = ti
             child.layoutParams = lp
         }
         invalidate()

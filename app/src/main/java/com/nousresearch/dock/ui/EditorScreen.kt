@@ -1,7 +1,10 @@
 package com.nousresearch.dock.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -19,8 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavHostController
 import com.nousresearch.dock.ui.theme.Dock
+import com.nousresearch.dock.ui.theme.DockType
 import com.nousresearch.dock.widget.WidgetCanvasLayout
 import com.nousresearch.dock.widget.WidgetHostManager
+import androidx.compose.foundation.layout.Arrangement
 
 /**
  * "Edit dock" — run the widgets page OUTSIDE the screensaver: the same
@@ -49,13 +54,18 @@ fun EditorScreen(nav: NavHostController) {
 
     Scaffold(
         topBar = {
-            DockTopBar(
-                "Edit dock",
-                nav,
-                actions = {
-                    DockIconButton("add") { nav.navigate(pickerRoute) }
-                },
-            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
+                Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
+                Spacer(Modifier.weight(1f))
+                CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
+            }
         },
     ) { padding ->
         Box(
