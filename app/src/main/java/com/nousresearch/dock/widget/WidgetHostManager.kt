@@ -158,10 +158,10 @@ class WidgetHostManager private constructor(
         val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         // Need to start activity from a context that can start activities
-        // This will be called from SettingsActivity which is an Activity
+        // This will be called from the settings (a Compose screen in an Activity)
         try {
             context.startActivity(intent)
-            // The result will come back via onActivityResult in SettingsActivity
+            // The result will come back via onActivityResult in the host activity
             // We'll handle binding there
             onPicked(true)
         } catch (e: Exception) {

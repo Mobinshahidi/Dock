@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.preference.PreferenceManager
 import com.nousresearch.dock.R
-import com.nousresearch.dock.settings.SettingsActivity
+import com.nousresearch.dock.settings.NightMode
 import com.nousresearch.dock.ui.theme.Dock
 import com.nousresearch.dock.ui.theme.DockType
 import com.nousresearch.dock.update.UpdateChecker
@@ -220,7 +220,7 @@ fun SystemScreen(nav: NavController) {
                                     prefs.edit()
                                         .putString(getString(R.string.pref_key_app_theme), value)
                                         .apply()
-                                    SettingsActivity.applyPersistedNightMode(ctx)
+                                    NightMode.apply(ctx)
                                     toast("Theme: $label")
                                 },
                             contentAlignment = Alignment.Center,

@@ -63,7 +63,7 @@ import java.util.Locale
  * the Stitch screen "Home — Dock Settings".
  */
 @Composable
-fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
+fun HomeScreen(nav: NavController) {
     val ctx = LocalContext.current
     val prefs = remember { PreferenceManager.getDefaultSharedPreferences(ctx) }
     // Local alias so bare getString(...) works inside this composable.
@@ -326,7 +326,7 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
 
             // ---- Update banner (conditional) ----
             updateRelease?.let { rel ->
-                UpdateBanner(rel.tag.removePrefix("v")) { onOpenClassic() }
+                UpdateBanner(rel.tag.removePrefix("v")) { nav.navigate(Screen.System.route) }
             }
 
             // ---- Configure ----
@@ -372,21 +372,6 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
                     title = "System",
                     subtitle = systemSummary(prefs, getString),
                 ) { nav.navigate(Screen.System.route) }
-            }
-
-            // Transitional: classic settings stay reachable here until the
-            // Clock/Photos/System screens land (phases 3–4).
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Dock.Panel)
-                    .border(1.dp, Dock.Rule, RoundedCornerShape(12.dp))
-                    .clickable { onOpenClassic() }
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text("Open classic settings", style = DockType.labelMd, color = Dock.Mid)
             }
         }
 

@@ -84,4 +84,23 @@ object WidgetSlots {
             emptyList()
         }
     }
+
+    /**
+     * The redesign always runs the full 3-slot rail with widgets enabled —
+     * classic's "Number of slots" / "Widgets" switches no longer have a UI,
+     * so sync them the first time a page is edited.
+     */
+    fun ensureRail(context: Context) {
+        val p = prefs(context)
+        val count = p.getInt("widget_slot_count", 1)
+        val enabled = p.getBoolean("widgets_enabled", true)
+        if (count == 3 && enabled) return
+        p.edit()
+            .putInt("widget_slot_count", 3)
+            .putBoolean("widgets_enabled", true)
+            .apply()
+        val manager = WidgetHostManager.getInstance(context)
+        if (count != 3) manager.setSlotCount(3)
+        if (!enabled) manager.setEnabled(true)
+    }
 }

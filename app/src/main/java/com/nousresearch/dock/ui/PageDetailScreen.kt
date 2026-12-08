@@ -81,6 +81,8 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     }
     // External changes (classic settings, bind consent) refresh on resume.
     val resumeTick = rememberResumeTick()
+    // First edit syncs the rail to the redesign's fixed3-slot model.
+    remember { WidgetSlots.ensureRail(ctx) }
     var slots by remember(resumeTick) { mutableStateOf(loadSlots(ctx, pageNum)) }
     var guideDismissed by remember {
         mutableStateOf(PagesPrefs.prefs(ctx).getBoolean("page_detail_guide_dismissed", false))

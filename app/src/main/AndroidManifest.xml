@@ -57,13 +57,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Classic preference screens — kept until the redesign reaches parity -->
-        <activity
-            android:name=".settings.SettingsActivity"
-            android:exported="false"
-            android:label="@string/settings_title"
-            android:theme="@style/Theme.Dock.Settings" />
-
         <!-- Shares only the update APK cache with the system installer -->
         <provider
             android:name="androidx.core.content.FileProvider"

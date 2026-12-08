@@ -460,7 +460,7 @@ class DockDreamService : DreamService() {
     /**
      * Whether the user's night-dim window is currently active. Handles windows
      * that wrap past midnight (e.g. 22:00 → 07:00). The night-dim toggle and
-     * start/end hour prefs are shared with SettingsActivity.
+     * start/end hour prefs are shared with the redesigned settings.
      */
     private fun isNightDimActive(): Boolean {
         if (!prefs.getBoolean(getString(R.string.pref_key_night_dim), true)) return false
@@ -581,7 +581,7 @@ class DockDreamService : DreamService() {
         }
     }
 
-    /** Persist photo URIs (called from SettingsActivity after picker). */
+    /** Persist photo URIs (called from the Photos settings screen). */
     internal fun persistPhotoUris(uris: List<Uri>) {
         val uriString = uris.map { it.toString() }.joinToString("|")
         prefs.edit().putString("slideshow_photo_uris", uriString).apply()
