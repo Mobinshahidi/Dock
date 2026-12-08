@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -802,8 +801,8 @@ internal fun StyleSample(styleId: String, text: String, base: androidx.compose.u
             else -> Dock.Mid
         },
         letterSpacing = when (styleId) {
-            "bubble" -> base.letterSpacing + 1.sp
-            "neon" -> base.letterSpacing + 2.sp
+            "bubble" -> 1.sp
+            "neon" -> 2.sp
             else -> base.letterSpacing
         },
     )

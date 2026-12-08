@@ -246,7 +246,7 @@ fun ClockShapeScreen(nav: NavController) {
                         Slider(
                             value = uniformScale.toFloat(),
                             onValueChange = { uniformScale = it.toInt() },
-                            onValueChangeFinished = persist,
+                            onValueChangeFinished = ::persist,
                             valueRange = 50f..150f,
                             colors = SliderDefaults.colors(
                                 thumbColor = Dock.Accent,
@@ -297,13 +297,13 @@ fun ClockShapeScreen(nav: NavController) {
                             title = "Width",
                             value = selW,
                             onChange = { shapes = shapes + (selectedId to (it to selH)) },
-                            onCommit = persist,
+                            onCommit = ::persist,
                         )
                         ShapeSlider(
                             title = "Height",
                             value = selH,
                             onChange = { shapes = shapes + (selectedId to (selW to it)) },
-                            onCommit = persist,
+                            onCommit = ::persist,
                         )
 
                         if (extreme) {
