@@ -307,7 +307,15 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
                 NavCard(
                     icon = "view_carousel",
                     title = "Pages",
-                    subtitle = "Swipe ${if (swipe.value) "ON" else "OFF"} · 2 widget pages · Clock · Photos",
+                    subtitle = run {
+                        val count = PagesPrefs.widgetCount(prefs)
+                        buildList {
+                            add(if (swipe.value) "Swipe ON" else "Swipe OFF")
+                            add("$count widget page${if (count > 1) "s" else ""}")
+                            if (PagesPrefs.clockEnabled(prefs)) add("Clock")
+                            if (PagesPrefs.photosEnabled(prefs)) add("Photos")
+                        }.joinToString(" · ")
+                    },
                 ) { nav.navigate(Screen.Pages.route) }
                 NavCard(
                     icon = "schedule",
@@ -322,8 +330,15 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
                 NavCard(
                     icon = "widgets",
                     title = "Widget pages",
-                    subtitle = "Page 1 (3/3) · Page 2 (1/3) · S/M/L weights",
-                ) { nav.navigate(Screen.Widgets.route) }
+                    subtitle = run {
+                        val count = PagesPrefs.widgetCount(prefs)
+                        buildList {
+                            add("$count widget page${if (count > 1) "s" else ""}")
+                            if (PagesPrefs.clockEnabled(prefs)) add("Clock")
+                            if (PagesPrefs.photosEnabled(prefs)) add("Photos")
+                        }.joinToString(" · ")
+                    },
+                ) { nav.navigate("page_detail/${PagesPrefs.firstWidgetId(prefs)}") }
                 NavCard(
                     icon = "tune",
                     title = "System",
@@ -343,35 +358,11 @@ fun HomeScreen(nav: NavController, onOpenClassic: () -> Unit) {
     }
 }
 
-private fun styleLabel(style: String): String = when (style) {
-    "default" -> "Default"
-    "bubble" -> "Bubble"
-    "neon" -> "Neon"
-    "mono" -> "Mono"
-    "gradient" -> "Gradient"
-    "outline" -> "Outline"
-    else -> style.replaceFirstChar { it.uppercase(Locale.getDefault()) }
-}
-
-private fun positionLabel(position: String): String = when (position) {
-    "left" -> "Left"
-    "center" -> "Center"
-    "right" -> "Right"
-    else -> position.replaceFirstChar { it.uppercase(Locale.getDefault()) }
-}
-
 private fun photosSummary(prefs: android.content.SharedPreferences): String {
     val uris = prefs.getString("slideshow_photo_uris", "") ?: ""
     val count = if (uris.isEmpty()) 0 else uris.split("|").size
     val interval = (prefs.getString("slideshow_interval", "60000") ?: "60000").toLongOrNull() ?: 60000L
-    val every = when (interval) {
-        30_000L -> "30 seconds"
-        60_000L -> "1 minute"
-        300_000L -> "5 minutes"
-        600_000L -> "10 minutes"
-        1_800_000L -> "30 minutes"
-        else -> "${interval / 1000} seconds"
-    }
+    val every = intervalLabel(interval)
     return if (count == 0) "No photos yet · Every $every"
     else "$count photos selected · Every $every"
 }

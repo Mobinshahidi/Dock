@@ -1,6 +1,7 @@
 package com.nousresearch.dock.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -209,7 +211,12 @@ fun InlineGap() = Spacer(Modifier.width(4.dp))
 
 /**48dp circular icon button (panel + hairline border). */
 @Composable
-fun CircleIconButton(icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun CircleIconButton(
+    icon: String,
+    modifier: Modifier = Modifier,
+    iconColor: Color = Dock.Mid,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = modifier
             .size(48.dp)
@@ -219,6 +226,31 @@ fun CircleIconButton(icon: String, modifier: Modifier = Modifier, onClick: () ->
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        SymbolsIcon(icon, size = 20.dp, color = Dock.Mid)
+        SymbolsIcon(icon, size = 20.dp, color = iconColor)
+    }
+}
+
+/** The design's switch:52×32 track,24px thumb, accent ON / sunk OFF. */
+@Composable
+fun DockSwitch(on: Boolean, modifier: Modifier = Modifier, onCheckedChange: (Boolean) -> Unit) {
+    val thumbOffset by animateDpAsState(if (on) 20.dp else 0.dp, label = "thumb")
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .size(width = 52.dp, height = 32.dp)
+            .clip(shape)
+            .background(if (on) Dock.Accent else Dock.Sunk)
+            .border(1.dp, if (on) Dock.Accent else Dock.Rule2, shape)
+            .clickable { onCheckedChange(!on) }
+            .padding(4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .offset(x = thumbOffset)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (on) Dock.OnAccent else Dock.Mid)
+        )
     }
 }

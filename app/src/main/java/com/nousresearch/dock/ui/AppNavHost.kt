@@ -14,8 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.navArgument
 import androidx.navigation.compose.rememberNavController
 import com.nousresearch.dock.ui.theme.Dock
 import com.nousresearch.dock.ui.theme.DockType
@@ -30,8 +32,8 @@ sealed class Screen(val route: String) {
 }
 
 /**
- * Navigation scaffold. Phase1 ships Home complete; the other sections show a
- * styled placeholder that can open the classic settings until their phases land.
+ * Navigation scaffold. Pages + Page Detail are live; the other sections show
+ * a styled placeholder that can open the classic settings until their phases land.
  */
 @Composable
 fun AppNavHost(onOpenClassic: () -> Unit) {
@@ -39,16 +41,19 @@ fun AppNavHost(onOpenClassic: () -> Unit) {
     NavHost(navController = nav, startDestination = Screen.Home.route) {
         composable(Screen.Home.route) { HomeScreen(nav = nav, onOpenClassic = onOpenClassic) }
         composable(Screen.Pages.route) {
-            PlaceholderScreen("Pages", nav, onOpenClassic, "Lands in the next build phase")
+            PagesScreen(nav = nav)
+        }
+        composable(
+            route = "page_detail/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { entry ->
+            PageDetailScreen(pageId = entry.arguments?.getString("id") ?: "w1", nav = nav)
         }
         composable(Screen.Clock.route) {
             PlaceholderScreen("Clock", nav, onOpenClassic, "Lands in the next build phase")
         }
         composable(Screen.Photos.route) {
             PlaceholderScreen("Photos", nav, onOpenClassic, "Lands in the next build phase")
-        }
-        composable(Screen.Widgets.route) {
-            PlaceholderScreen("Widget pages", nav, onOpenClassic, "Lands in the next build phase")
         }
         composable(Screen.System.route) {
             PlaceholderScreen("System", nav, onOpenClassic, "Lands in the next build phase")

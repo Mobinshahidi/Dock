@@ -114,11 +114,14 @@ class WidgetHostManager private constructor(
 
     fun isEnabled(): Boolean = isEnabled
 
-    /** Allocate a new widget ID for a slot (for picker launch). */
+    /** Allocate a new widget ID for a slot. */
     fun allocateWidgetIdForSlot(slotIndex: Int): Int {
         if (slotIndex !in 0 until slotCount) return -1
         return appWidgetHost.allocateAppWidgetId()
     }
+
+    /** Allocate a raw widget id for any slot/page (used by the redesigned settings). */
+    fun allocateId(): Int = appWidgetHost.allocateAppWidgetId()
 
     /** Clean up a widget ID if picker was cancelled. */
     fun cleanupWidgetId(appWidgetId: Int) {
