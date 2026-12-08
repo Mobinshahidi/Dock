@@ -16,6 +16,9 @@ class WidgetsPage(context: Context, private val isLandscape: Boolean) : DreamPag
     private val manager = WidgetHostManager.getInstance(context)
 
     override fun attach() {
+        // stop → init → start: always rebind from prefs, even when the
+        // editor left the host running (real-time sync of add/remove).
+        manager.stop()
         manager.init(rail, isLandscape)
         manager.start()
     }

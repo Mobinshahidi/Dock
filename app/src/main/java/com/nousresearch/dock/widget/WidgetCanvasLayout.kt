@@ -70,6 +70,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var pendingSlot = -1
     private var pendingPlus = false
     private var pendingEmpty = false
+    private var pendingRemove = false
     private var snapVGuide = Float.NaN
     private var snapHGuide = Float.NaN
 
@@ -211,6 +212,26 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     }
 
     private fun inPlus(x: Float, y: Float): Boolean = hypot(x - plusCx, y - plusCy) <= plusR
+
+    /** Delete badge sits just outside the selection's top-right corner. */
+    private val deleteR = 14f * density
+
+    private fun deleteBadgeCenter(): Pair<Float, Float>? {
+        val sel = selectedSlot.takeIf { it in 0 until childCount }?.let { slotChild(it) } ?: return null
+        if (sel.visibility == View.GONE) return null
+        val cx = (sel.right + 6f * density)
+            .coerceAtMost(width - deleteR - 4f * density)
+            .coerceAtLeast(deleteR + 4f * density)
+        val cy = (sel.top - 6f * density)
+            .coerceAtMost(height - deleteR - 4f * density)
+            .coerceAtLeast(deleteR + 4f * density)
+        return cx to cy
+    }
+
+    private fun inDeleteBadge(x: Float, y: Float): Boolean {
+        val c = deleteBadgeCenter() ?: return false
+        return hypot(x - c.first, y - c.second) <= deleteR + 8f * density
+    }
 
     // ------------------------------------------------------------------
     // Layout: normalized rects → pixel layout params
@@ -448,6 +469,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         pendingSlot = -1
         pendingPlus = false
         pendingEmpty = false
+        pendingRemove = false
         snapVGuide = Float.NaN
         snapHGuide = Float.NaN
     }
@@ -470,18 +492,21 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 pendingSlot = -1
                 pendingPlus = false
                 pendingEmpty = false
-                if (inPlus(ev.x, ev.y)) {
-                    pendingPlus = true
-                } else {
-                    selectedSlot
-                        .takeIf { it >= 0 }
-                        ?.let { handleAt(it, ev.x, ev.y) }
-                        ?.let { beginResize(selectedSlot, it) }
-                        ?: run {
-                            val idx = slotAt(ev.x, ev.y)
-                            if (idx >= 0 && manager.isSlotBound(idx)) pendingSlot = idx
-                            else pendingEmpty = true
-                        }
+                pendingRemove = false
+                when {
+                    inPlus(ev.x, ev.y) -> pendingPlus = true
+                    selectedSlot >= 0 && inDeleteBadge(ev.x, ev.y) -> pendingRemove = true
+                    else -> {
+                        selectedSlot
+                            .takeIf { it >= 0 }
+                            ?.let { handleAt(it, ev.x, ev.y) }
+                            ?.let { beginResize(selectedSlot, it) }
+                            ?: run {
+                                val idx = slotAt(ev.x, ev.y)
+                                if (idx >= 0 && manager.isSlotBound(idx)) pendingSlot = idx
+                                else pendingEmpty = true
+                            }
+                    }
                 }
                 return true
             }
@@ -506,26 +531,32 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 val tappedSlot = pendingSlot
                 val tappedPlus = pendingPlus
                 val tappedEmpty = pendingEmpty
+                val tappedRemove = pendingRemove
                 if (wasResize) persist(resizeSlot)
                 if (wasMove) persist(moveSlot)
                 clearGestureState()
 
                 when {
                     wasResize || wasMove -> invalidate()
+                    tappedRemove -> {
+                        selectedSlot
+                            .takeIf { it >= 0 && manager.isSlotBound(it) }
+                            ?.let {
+                                haptic()
+                                manager.removeWidget(it)
+                                selectedSlot = -1
+                                invalidate()
+                            }
+                    }
                     tappedPlus -> addWidget()
                     tappedSlot >= 0 -> {
                         selectedSlot = tappedSlot
                         invalidate()
                     }
                     tappedEmpty -> {
-                        if (editAlways) {
-                            selectedSlot = -1
-                            invalidate()
-                        } else {
-                            editMode = false
-                            selectedSlot = -1
-                            invalidate()
-                        }
+                        selectedSlot = -1
+                        if (!editAlways) editMode = false
+                        invalidate()
                     }
                     else -> invalidate()
                 }
@@ -613,6 +644,15 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             for (i in 0..3) {
                 canvas.drawCircle(mids[i * 2], mids[i * 2 + 1], 6f * density, handleFill)
                 canvas.drawCircle(mids[i * 2], mids[i * 2 + 1], 3f * density, handleCore)
+            }
+
+            // Delete badge (X) just outside the top-right corner
+            deleteBadgeCenter()?.let { (bx, by) ->
+                canvas.drawCircle(bx, by, deleteR, plusBg)
+                canvas.drawCircle(bx, by, deleteR, plusBorder)
+                val arm = 6f * density
+                canvas.drawLine(bx - arm, by - arm, bx + arm, by + arm, plusGlyph)
+                canvas.drawLine(bx + arm, by - arm, bx - arm, by + arm, plusGlyph)
             }
         }
 

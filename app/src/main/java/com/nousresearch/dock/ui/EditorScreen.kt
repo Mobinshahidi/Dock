@@ -43,10 +43,12 @@ fun EditorScreen(nav: NavHostController) {
     }
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
 
-    // Bindings may have changed while we were away (picker flow) — re-init
-    // on resume so new widgets appear on the canvas immediately.
+    // Bindings may have changed while we were away (picker flow or a
+    // removal in Widget pages) — full stop/init/start rebinds from prefs
+    // so the canvas always mirrors the stored state.
     LaunchedEffect(resumeTick, canvasRef) {
         canvasRef?.let {
+            hostManager.stop()
             hostManager.init(it, false)
             hostManager.start()
         }
