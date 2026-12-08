@@ -87,6 +87,9 @@ class WidgetHostManager private constructor(
         for (i in 0 until slotCount) {
             hostViews.getOrNull(i)?.let { setHostView(i, it) }
         }
+        // The rail starts GONE in XML; if setEnabled() ran while the rail
+        // was still null, apply the desired visibility now that it exists.
+        if (isEnabled) showRail() else hideRail()
     }
 
     /** Start binding all widgets. Must be called after init(). */

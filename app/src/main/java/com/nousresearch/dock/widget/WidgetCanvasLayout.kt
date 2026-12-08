@@ -216,13 +216,23 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     // Layout: normalized rects → pixel layout params
     // ------------------------------------------------------------------
 
+    private var waitingLogged = 0
+
     /** Apply persisted (or auto-placed) rects to the children. */
     fun applyPositions() {
         if (width == 0 || height == 0) {
-            Log.d(TAG, "applyPositions: waiting for layout (${width}x${height})")
+            if (waitingLogged < 5) {
+                waitingLogged++
+                Log.d(
+                    TAG,
+                    "applyPositions: waiting for layout (${width}x${height}) " +
+                        "shown=$isShown visibility=$visibility attached=$isAttachedToWindow",
+                )
+            }
             post { applyPositions() }
             return
         }
+        waitingLogged = 0
         val cw = canvasWf()
         val ch = canvasHf()
         val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
