@@ -42,8 +42,8 @@ fun NavCard(
     icon: String,
     title: String,
     subtitle: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier = modifier
@@ -72,8 +72,8 @@ fun QuickToggle(
     icon: String,
     label: String,
     on: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     val contentColor = if (on) Dock.AccentInk else Dock.Mid
     Column(
@@ -191,7 +191,7 @@ fun DockSnackbar(message: String?, onDismiss: () -> Unit, modifier: Modifier = M
 
 /** Primary action button (accent fill, on-accent text, DEFAULT 10px radius). */
 @Composable
-fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PrimaryButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -209,7 +209,7 @@ fun InlineGap() = Spacer(Modifier.width(4.dp))
 
 /**48dp circular icon button (panel + hairline border). */
 @Composable
-fun CircleIconButton(icon: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CircleIconButton(icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
             .size(48.dp)
