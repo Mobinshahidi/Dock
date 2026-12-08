@@ -101,9 +101,9 @@ fun PagesScreen(nav: NavController) {
             val order = PagesPrefs.order(prefs).toMutableList()
             val used = order.filter { it.startsWith("w") }.toMutableSet()
             while (order.count { it.startsWith("w") } < target) {
-                val id = (1..4).firstOrNull { "w$it" !in used } ?: break
-                used.add(id)
-                order.add(id)
+                val next = (1..4).firstOrNull { "w$it" !in used } ?: break
+                used.add("w$next")
+                order.add("w$next")
             }
             persistOrder(order)
             toast("$target widget pages")
@@ -111,7 +111,7 @@ fun PagesScreen(nav: NavController) {
         }
         // Lowering: drop widget pages with display number > target.
         val toRemove = sequence.filter { it.kind == PageSpec.Kind.WIDGETS && it.displayNum > target }
-        fun apply() {
+        fun doLower() {
             val ids = toRemove.map { it.id }.toSet()
             persistOrder(PagesPrefs.order(prefs).filterNot { it in ids })
             toRemove.forEach { page ->
@@ -126,10 +126,10 @@ fun PagesScreen(nav: NavController) {
                 title = "Remove widgets from Page ${firstBound.displayNum}?",
                 body = "Lowering widget pages to $target will remove $bound widget" +
                     (if (bound > 1) "s" else "") + " on Page ${firstBound.displayNum}.",
-                onConfirm = apply,
+                onConfirm = ::doLower,
             )
         } else {
-            apply()
+            doLower()
         }
     }
 

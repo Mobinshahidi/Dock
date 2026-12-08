@@ -93,6 +93,10 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
         }
     }
 
+    // Assigned below; the consent handler references it through the var so
+    // the local function does not have to be declared before the launcher.
+    var finalizeBind: (PendingBind) -> Unit = {}
+
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -106,7 +110,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
         }
     }
 
-    fun finalizeBind(p: PendingBind) {
+    finalizeBind = { p ->
         val old = WidgetSlots.read(ctx, pageNum, p.slot)
         if (old.appWidgetId != -1 && old.appWidgetId != p.id) {
             WidgetSlots.cleanupId(ctx, old.appWidgetId)
@@ -322,7 +326,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                                     .border(1.dp, Dock.Rule, RoundedCornerShape(4.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                WidgetGlyph(rememberIcon(pm, info), size = 20.dp)
+                                WidgetGlyph(loadIcon(ctx, info), size = 20.dp)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(label, style = DockType.titleMd, color = Dock.Ink)
@@ -565,11 +569,11 @@ private fun WidgetGlyph(drawable: Drawable?, size: Dp, modifier: Modifier = Modi
     )
 }
 
-private fun rememberIcon(
-    pm: android.content.pm.PackageManager,
+private fun loadIcon(
+    ctx: android.content.Context,
     info: AppWidgetProviderInfo,
 ): Drawable? = try {
-    info.loadIcon(pm)
+    info.loadIcon(ctx)
 } catch (e: Exception) {
     null
 }
@@ -587,7 +591,7 @@ private fun loadSlots(ctx: android.content.Context, pageNum: Int): List<SlotView
             null
         } ?: slot.provider?.packageName ?: "Widget"
         val icon = try {
-            info?.loadIcon(pm)
+            info?.loadIcon(ctx)
         } catch (e: Exception) {
             null
         }
