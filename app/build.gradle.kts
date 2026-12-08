@@ -29,6 +29,13 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            // CI decodes app/dock-release.p12 before feature-branch builds so
+            // every shipped debug APK shares the release signature and installs
+            // as an update (no more settings wipes). Local builds without the
+            // file keep the standard debug key.
+            if (file("dock-release.p12").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = true

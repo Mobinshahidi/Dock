@@ -44,8 +44,26 @@ jobs:
         run: chmod +x gradlew
 
       # Feature branches / PRs / manual runs: compile check without release signing.
+      # When the keystore secret exists it is decoded first so the debug APK
+      # shares the release signature — installs keep working as updates.
+      - name: Decode keystore for stable feature-build signing
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/'))
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/dock-release.p12
+            echo "Feature build will be signed with the release keystore"
+          else
+            echo "KEYSTORE_B64 empty — falling back to the ephemeral debug key"
+          fi
+
       - name: Build debug APK
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/'))
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleDebug
 
       - name: Upload Debug APK
