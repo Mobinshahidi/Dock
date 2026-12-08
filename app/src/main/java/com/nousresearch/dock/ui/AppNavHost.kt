@@ -63,7 +63,13 @@ fun AppNavHost(onOpenClassic: () -> Unit) {
             PageDetailScreen(pageId = entry.arguments?.getString("id") ?: "w1", nav = nav)
         }
         composable(Screen.Clock.route) {
-            PlaceholderScreen("Clock", nav, onOpenClassic, "Lands in the next build phase")
+            ClockScreen(nav = nav)
+        }
+        composable("clock_colors") {
+            ClockColorsScreen(nav = nav)
+        }
+        composable("clock_shape") {
+            ClockShapeScreen(nav = nav)
         }
         composable(Screen.Photos.route) {
             PlaceholderScreen("Photos", nav, onOpenClassic, "Lands in the next build phase")

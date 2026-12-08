@@ -540,6 +540,9 @@ class DockDreamService : DreamService() {
     // ------------------------------------------------------------------
 
     private fun registerSensor() {
+        // Shake-to-wobble is opt-in (design default: Off) — no point burning
+        // accelerometer samples while the clock just sits there.
+        if (!prefs.getBoolean("shake_wobble", false)) return
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
             // UI delay: fast enough to catch a shake impulse, still light on power
