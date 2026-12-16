@@ -71,13 +71,22 @@ class WidgetHostManager private constructor(
     private var isEnabled = true
     private var isStarted = false
     private var currentIsLandscape = false
+    private var editingSurface = false
 
     // Themed context for RemoteViews inflation (set by init)
     private var viewContext: Context = context
 
-    /** Initialize with the widget rail container and the current orientation. */
-    fun init(widgetRail: ViewGroup, isLandscape: Boolean) {
+    /**
+     * Initialize with the widget rail container and the current orientation.
+     *
+     * @param editingSurface the Edit dock screen: it must always show the widgets it
+     *   edits, so the screensaver's per-orientation visibility toggle does not apply
+     *   there (otherwise a user who turned widgets off in portrait gets an empty,
+     *   uneditable canvas).
+     */
+    fun init(widgetRail: ViewGroup, isLandscape: Boolean, editingSurface: Boolean = false) {
         this.widgetRail = widgetRail
+        this.editingSurface = editingSurface
         this.viewContext = widgetRail.context.applicationContext
         this.currentIsLandscape = isLandscape
         loadPersistedState()
@@ -447,12 +456,16 @@ class WidgetHostManager private constructor(
     }
 
     private fun showRail() {
-        if (!isOrientationAllowed()) {
+        if (!editingSurface && !isOrientationAllowed()) {
             Log.d(TAG, "showRail: GONE (orientation not allowed)")
             widgetRail?.visibility = View.GONE
             return
         }
-        Log.d(TAG, "showRail: VISIBLE rail=$widgetRail enabled=$isEnabled")
+        Log.d(
+            TAG,
+            "showRail: VISIBLE rail=$widgetRail enabled=$isEnabled" +
+                if (editingSurface) " (editing surface, orientation gate skipped)" else "",
+        )
         widgetRail?.visibility = View.VISIBLE
         for (i in 0 until slotCount) {
             slotViews[i]?.visibility = View.VISIBLE

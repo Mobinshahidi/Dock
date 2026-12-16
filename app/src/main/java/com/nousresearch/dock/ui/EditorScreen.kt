@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -26,6 +27,7 @@ import com.nousresearch.dock.ui.theme.DockType
 import com.nousresearch.dock.widget.WidgetCanvasLayout
 import com.nousresearch.dock.widget.WidgetHostManager
 import androidx.compose.foundation.layout.Arrangement
+import android.content.res.Configuration
 
 /**
  * "Edit dock" — run the widgets page OUTSIDE the screensaver: the same
@@ -43,13 +45,19 @@ fun EditorScreen(nav: NavHostController) {
     }
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
 
+    // Real orientation: the manager used to be told `false` here, so the editor
+    // evaluated widget_show_portrait even in landscape (and, with that pref off,
+    // showed an empty canvas in both orientations).
+    val isLandscape =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     // Bindings may have changed while we were away (picker flow or a
     // removal in Widget pages) — full stop/init/start rebinds from prefs
     // so the canvas always mirrors the stored state.
-    LaunchedEffect(resumeTick, canvasRef) {
+    LaunchedEffect(resumeTick, canvasRef, isLandscape) {
         canvasRef?.let {
             hostManager.stop()
-            hostManager.init(it, false)
+            hostManager.init(it, isLandscape, editingSurface = true)
             hostManager.start()
         }
     }
