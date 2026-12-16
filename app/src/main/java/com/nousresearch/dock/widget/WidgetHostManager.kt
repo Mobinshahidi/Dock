@@ -505,7 +505,9 @@ class WidgetHostManager private constructor(
 
     private class LoggingHostView(context: Context) : AppWidgetHostView(context) {
         override fun updateAppWidget(remoteViews: android.widget.RemoteViews?) {
-            Log.d(TAG, "updateAppWidget DELIVERED for id=$appWidgetId: $remoteViews")
+            // Compact on purpose: this fires on every widget update (the clock ticks
+            // each minute), so the full RemoteViews dump used to bury everything else.
+            Log.d(TAG, "updateAppWidget id=$appWidgetId")
             super.updateAppWidget(remoteViews)
         }
     }

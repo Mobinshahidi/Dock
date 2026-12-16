@@ -257,7 +257,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val cw = canvasWf()
         val ch = canvasHf()
         val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
-        Log.d(TAG, "applyPositions: ${width}x${height} bound=$bound children=$childCount")
         for (i in 0 until manager.slotCount) {
             val child = slotChild(i) ?: continue
             if (!manager.isSlotBound(i)) {
