@@ -157,6 +157,8 @@ fun ClockScreen(nav: NavController) {
     var shakeWobble by remember(resumeTick) { mutableStateOf(prefs.getBoolean("shake_wobble", false)) }
     var openColorRow by remember { mutableStateOf(-1) }
     var pickerRow by remember { mutableStateOf(-1) }
+    // Selected style row + date + battery only (see visibleColorRows).
+    val colorRows = remember(style) { visibleColorRows(style) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     val customFontPath = prefs.getString(getString(com.nousresearch.dock.R.string.pref_key_clock_font_file), null)
     val customLoaded = remember(resumeTick, customFontPath) { !customFontPath.isNullOrBlank() }
@@ -274,14 +276,7 @@ fun ClockScreen(nav: NavController) {
                         // render: the digit color layer (per-digit overrides the
                         // style color; uniform uses one color for all glyphs),
                         // digit shape scales, date/battery colors, font family.
-                        val styleColorKey = when (style) {
-                            "bubble" -> "clock_color_bubble"
-                            "neon" -> "clock_color_neon"
-                            "gradient" -> "clock_color_gradient"
-                            "mono" -> "clock_color_mono"
-                            "outline" -> "clock_color_outline"
-                            else -> "clock_color_normal"
-                        }
+                        val styleColorKey = styleColorKey(style)
                         val timeColor = parseHex(colorValues[styleColorKey] ?: universalColor) ?: Dock.Accent
                         val dateColor = parseHex(colorValues["date_color"] ?: universalColor) ?: Dock.Mid
                         val batteryColor = parseHex(colorValues["battery_color"] ?: universalColor) ?: Dock.AccentInk
@@ -641,7 +636,7 @@ fun ClockScreen(nav: NavController) {
                             .background(Dock.Panel)
                             .border(1.dp, Dock.Rule, Card12),
                     ) {
-                        CLOCK_COLOR_ROWS.forEachIndexed { index, row ->
+                        colorRows.forEachIndexed { index, row ->
                             if (index > 0) Divider()
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 val value = colorValues[row.key] ?: universalColor
@@ -812,8 +807,8 @@ fun ClockScreen(nav: NavController) {
     }
 
     // ---- Full color picker (row palette button) ----
-    if (pickerRow in CLOCK_COLOR_ROWS.indices) {
-        val row = CLOCK_COLOR_ROWS[pickerRow]
+    if (pickerRow in colorRows.indices) {
+        val row = colorRows[pickerRow]
         ColorPickerDialog(
             initial = colorValues[row.key] ?: universalColor,
             onDismiss = { pickerRow = -1 },
@@ -842,6 +837,28 @@ internal val CLOCK_COLOR_ROWS = listOf(
     ColorRowDef("Date color", "date_color"),
     ColorRowDef("Battery color", "battery_color"),
 )
+
+/** The colour key the dream reads for a given style (single source of truth). */
+internal fun styleColorKey(style: String): String = when (style) {
+    "bubble" -> "clock_color_bubble"
+    "neon" -> "clock_color_neon"
+    "gradient" -> "clock_color_gradient"
+    "mono" -> "clock_color_mono"
+    "outline" -> "clock_color_outline"
+    else -> "clock_color_normal"
+}
+
+/**
+ * What the Colors section actually lists: one row for the style that is
+ * selected (its effective colour key) plus the independent date and battery
+ * colours. Listing all six style rows at once buried the row the user came
+ * for — Mobin: "just shows me the selected option and date and battery color".
+ */
+internal fun visibleColorRows(style: String): List<ColorRowDef> {
+    val styleRow = CLOCK_COLOR_ROWS.firstOrNull { it.key == styleColorKey(style) }
+        ?: CLOCK_COLOR_ROWS.first()
+    return listOf(styleRow) + CLOCK_COLOR_ROWS.takeLast(2)
+}
 
 internal fun toHex(color: Color): String = String.format(
     Locale.US, "#%06x", (0xFFFFFF and color.toArgb())

@@ -35,6 +35,7 @@ import com.nousresearch.dock.dream.pages.ViewListAdapter
 import com.nousresearch.dock.ui.PagesPrefs
 import com.nousresearch.dock.ui.DIGIT_ELS
 import com.nousresearch.dock.ui.parseDigitColors
+import com.nousresearch.dock.ui.parseShapeMap
 import com.nousresearch.dock.dream.pages.WidgetsPage
 import com.nousresearch.dock.slideshow.PhotoSlideshowManager
 import com.nousresearch.dock.widget.WidgetHostManager
@@ -459,6 +460,24 @@ class DockDreamService : DreamService() {
         if (digitMode == "uniform") {
             colorOrNull(prefs.getString("clock_color_uniform", null))?.let {
                 clockDisplay.clockColor = it
+            }
+        }
+
+        // Per-digit shape (width x height %) — the same keys the settings
+        // preview reads. The dream never applied them, so shape edits only
+        // ever showed up inside the app.
+        val shapeMode = prefs.getString("digit_size_mode", "per_digit") ?: "per_digit"
+        val uniformShape = prefs.getInt("digit_shape_uniform", 100)
+        val shapeMap = parseShapeMap(prefs)
+        clockDisplay.digitShapes = FloatArray(DIGIT_ELS.size * 2).also { arr ->
+            DIGIT_ELS.forEachIndexed { i, el ->
+                val (w, h) = if (shapeMode == "per_digit") {
+                    shapeMap[el.id] ?: (100 to 100)
+                } else {
+                    uniformShape to uniformShape
+                }
+                arr[i * 2] = w / 100f
+                arr[i * 2 + 1] = h / 100f
             }
         }
 

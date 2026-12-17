@@ -104,6 +104,14 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
      */
     var digitColors: IntArray? = null
 
+    /**
+     * Per-digit shape scales (width x height as fractions, 5 elements x 2:
+     * h1, h2, colon, m1, m2), read from `digit_shape_map` /
+     * `digit_shape_uniform`. null = no scaling. Applied around each glyph's
+     * own centre, matching the settings preview's `graphicsLayer` scaling.
+     */
+    var digitShapes: FloatArray? = null
+
     /** Custom mixture of 2+ colors for GRADIENT style. When null or <2 entries, uses [clockColor]-derived gradient. */
     var gradientColors: IntArray? = null
 
@@ -545,19 +553,31 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val h1 = hh.substring(0, 1)
             val d1 = shakeOffset(0f, clockSize * 0.06f)
             paint.color = cols[0]
-            canvas.drawText(h1, startX + d1.first, textY + d1.second, paint)
+            val h1W1 = paint.measureText(h1)
+            val (s0x, s0y) = shapeFor(0)
+            withGlyphScale(canvas, startX + d1.first, h1W1, textY + d1.second, s0x, s0y) {
+                canvas.drawText(h1, startX + d1.first, textY + d1.second, paint)
+            }
 
             // Second hour digit
             val h2 = hh.substring(1)
             val h1W = paint.measureText(h1)
             val d2 = shakeOffset(0.8f, clockSize * 0.06f)
             paint.color = cols[1]
-            canvas.drawText(h2, startX + h1W + d2.first, textY + d2.second, paint)
+            val h2W = paint.measureText(h2)
+            val (s1x, s1y) = shapeFor(1)
+            withGlyphScale(canvas, startX + h1W + d2.first, h2W, textY + d2.second, s1x, s1y) {
+                canvas.drawText(h2, startX + h1W + d2.first, textY + d2.second, paint)
+            }
         } else {
             // Single-digit 12h hour (1-9): draw with the "ones" digit color.
             val d2 = shakeOffset(0.8f, clockSize * 0.06f)
             paint.color = cols[1]
-            canvas.drawText(hh, startX + d2.first, textY + d2.second, paint)
+            val hhW1 = paint.measureText(hh)
+            val (s1x, s1y) = shapeFor(1)
+            withGlyphScale(canvas, startX + d2.first, hhW1, textY + d2.second, s1x, s1y) {
+                canvas.drawText(hh, startX + d2.first, textY + d2.second, paint)
+            }
         }
 
         // Colon dots
@@ -565,21 +585,36 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         dotPaint.color = cols[2]
         val dTop = shakeOffset(1.1f, clockSize * 0.11f)
         val dBot = shakeOffset(3.7f, clockSize * 0.11f)
+        val (s2x, s2y) = shapeFor(2)
+        val scaleDots = s2x != 1f || s2y != 1f
+        if (scaleDots) {
+            canvas.save()
+            canvas.scale(s2x, s2y, dotCx, cy)
+        }
         canvas.drawCircle(dotCx + dTop.first, cy - dotR * 1.5f + dTop.second, dotR, dotPaint)
         canvas.drawCircle(dotCx + dBot.first, cy + dotR * 1.5f + dBot.second, dotR, dotPaint)
+        if (scaleDots) canvas.restore()
 
         // First minute digit
         val m1 = mm.substring(0, 1)
         val d3 = shakeOffset(2.4f, clockSize * 0.06f)
         paint.color = cols[3]
-        canvas.drawText(m1, startX + hhW + gap + d3.first, textY + d3.second, paint)
+        val m1W1 = paint.measureText(m1)
+        val (s3x, s3y) = shapeFor(3)
+        withGlyphScale(canvas, startX + hhW + gap + d3.first, m1W1, textY + d3.second, s3x, s3y) {
+            canvas.drawText(m1, startX + hhW + gap + d3.first, textY + d3.second, paint)
+        }
 
         // Second minute digit
         val m2 = mm.substring(1)
         val m1W = paint.measureText(m1)
         val d4 = shakeOffset(3.2f, clockSize * 0.06f)
         paint.color = cols[4]
-        canvas.drawText(m2, startX + hhW + gap + m1W + d4.first, textY + d4.second, paint)
+        val m2W = paint.measureText(m2)
+        val (s4x, s4y) = shapeFor(4)
+        withGlyphScale(canvas, startX + hhW + gap + m1W + d4.first, m2W, textY + d4.second, s4x, s4y) {
+            canvas.drawText(m2, startX + hhW + gap + m1W + d4.first, textY + d4.second, paint)
+        }
 
         paint.style = Paint.Style.FILL
         paint.strokeWidth = 0f
@@ -616,6 +651,39 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     }
 
     /**
+     * Draws [draw] with this glyph's width/height scale applied around the
+     * glyph's own centre (the preview scales with `graphicsLayer`, which is
+     * centred on the node and does not affect the advance either).
+     */
+    private inline fun withGlyphScale(
+        canvas: Canvas,
+        x: Float,
+        advance: Float,
+        textY: Float,
+        sx: Float,
+        sy: Float,
+        draw: () -> Unit,
+    ) {
+        if (sx == 1f && sy == 1f) {
+            draw()
+            return
+        }
+        val fm = paint.fontMetrics
+        canvas.save()
+        canvas.scale(sx, sy, x + advance / 2f, textY + (fm.ascent + fm.descent) / 2f)
+        draw()
+        canvas.restore()
+    }
+
+    /** Shape scale for element [i] (0..4), or 1f/1f when unset. */
+    private fun shapeFor(i: Int): Pair<Float, Float> {
+        val s = digitShapes ?: return 1f to 1f
+        val sx = s.getOrNull(i * 2) ?: 1f
+        val sy = s.getOrNull(i * 2 + 1) ?: 1f
+        return sx to sy
+    }
+
+    /**
      * Per-digit colour layer for every non-bubble style: lays the run out
      * glyph by glyph, colours each one, and keeps the crossfade + scale
      * transition that [drawTextWithAnim] applies on the single-colour path.
@@ -641,8 +709,12 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             for (i in text.indices) {
                 paint.color = colors?.getOrNull(i) ?: clockColor
                 paint.alpha = a
-                canvas.drawText(text[i].toString(), x, baseY, paint)
-                x += widths[i]
+                val advance = widths[i]
+                val (sx, sy) = shapeFor(i)
+                withGlyphScale(canvas, x, advance, baseY, sx, sy) {
+                    canvas.drawText(text[i].toString(), x, baseY, paint)
+                }
+                x += advance
             }
             if (scale != 1f) canvas.restore()
             paint.textAlign = Paint.Align.CENTER
