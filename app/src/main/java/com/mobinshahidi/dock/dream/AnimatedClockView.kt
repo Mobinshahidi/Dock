@@ -772,13 +772,17 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     /**
      * Stroke fused into the fill that makes BUBBLE read as fat rounded
-     * numerals. Weight drives it, and the default ("normal") is heavier than
-     * the original 0.11 so the style is visibly bolder out of the box (R4-5).
+     * numerals. Weight drives it — but the stroke is centred on the glyph
+     * outline, so it eats the counter (the hole in 0/4/6/8/9) as well as
+     * growing the stroke, and the canvas scale (his digits are 140% wide)
+     * magnifies it again. At the old 0.14 the '0' closed into a disc, which
+     * is exactly what he reported; 0.08 keeps every counter open while the
+     * bold typeface carries the weight.
      */
     private fun bubbleStrokeScale(): Float = when (digitWeight) {
-        "light" -> 0.07f
-        "bold" -> 0.18f
-        else -> 0.14f
+        "light" -> 0.04f
+        "bold" -> 0.10f
+        else -> 0.08f
     }
 
     /** BUBBLE springs harder than every other style (R4-5: "more wobble"). */

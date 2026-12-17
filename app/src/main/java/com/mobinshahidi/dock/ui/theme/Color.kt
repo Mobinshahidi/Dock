@@ -89,9 +89,30 @@ object Dock {
 }
 
 /** Material3 scheme re-skinned with the tokens (M3 default palette forbidden). */
-fun dockColorScheme(light: Boolean): ColorScheme {
-    val scheme = if (light) ::lightColorScheme else ::darkColorScheme
-    return scheme(
+fun dockColorScheme(light: Boolean): ColorScheme = if (light) {
+    lightColorScheme(
+        primary = Dock.Accent,
+        onPrimary = Dock.OnAccent,
+        primaryContainer = Dock.AccentSoft,
+        onPrimaryContainer = Dock.AccentInk,
+        secondary = Dock.AccentInk,
+        onSecondary = Dock.OnAccent,
+        secondaryContainer = Dock.Sunk,
+        onSecondaryContainer = Dock.Mid,
+        tertiary = Dock.Warm,
+        background = Dock.Bg,
+        onBackground = Dock.Ink,
+        surface = Dock.Panel,
+        onSurface = Dock.Ink,
+        surfaceVariant = Dock.Sunk,
+        onSurfaceVariant = Dock.Mid,
+        outline = Dock.Rule,
+        outlineVariant = Dock.Rule2,
+        error = Dock.Warm,
+        onError = Dock.OnAccent,
+    )
+} else {
+    darkColorScheme(
         primary = Dock.Accent,
         onPrimary = Dock.OnAccent,
         primaryContainer = Dock.AccentSoft,
