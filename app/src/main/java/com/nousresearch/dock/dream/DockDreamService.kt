@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.service.dreams.DreamService
 import android.view.LayoutInflater
 import android.view.Surface
@@ -290,15 +291,12 @@ class DockDreamService : DreamService() {
     private fun startPages() {
         val pager = pager ?: return
         if (pages.isEmpty()) return
-        // Swipe master switch from the Pages settings.
+        // Swipe master switch from the Pages settings: it gates whether the
+        // user can move between pages, never which page the screensaver opens
+        // on — that is the landing ("Main screen") choice, which used to be
+        // ignored while swipe was on.
         pager.isUserInputEnabled = PagesPrefs.swipeEnabled(prefs)
-        val target = if (!PagesPrefs.swipeEnabled(prefs)) {
-            // Single landing page: always open on the chosen page.
-            landingIndex().coerceAtLeast(0)
-        } else {
-            val default = clockPageIndex.takeIf { it >= 0 } ?: 0
-            prefs.getInt(KEY_LAST_PAGE, default).coerceIn(0, pages.size - 1)
-        }
+        val target = landingIndex().coerceAtLeast(0)
         pager.setCurrentItem(target, false)
         pageCallback.reset()
         pager.registerOnPageChangeCallback(pageCallback)
@@ -306,11 +304,33 @@ class DockDreamService : DreamService() {
         pageCallback.onPageSelected(target)
     }
 
-    /** Maps the landing-page pref id onto the built page list. */
-    private fun landingIndex(): Int = when (PagesPrefs.landingPageId(prefs)) {
-        PagesPrefs.ID_CLOCK -> pages.indexOfFirst { it is ClockPage }
-        PagesPrefs.ID_PHOTOS -> pages.indexOfFirst { it is PhotosPage }
-        else -> pages.indexOfFirst { it is WidgetsPage }
+    /**
+     * Maps the landing-page pref id onto the built page list, and refuses to
+     * open on a page that would render nothing: with the per-orientation
+     * widget toggle off, the widgets page is blank in that orientation, which
+     * is how the screensaver ended up showing a black screen.
+     */
+    private fun landingIndex(): Int {
+        val wanted = when (PagesPrefs.landingPageId(prefs)) {
+            PagesPrefs.ID_CLOCK -> pages.indexOfFirst { it is ClockPage }
+            PagesPrefs.ID_PHOTOS -> pages.indexOfFirst { it is PhotosPage }
+            else -> pages.indexOfFirst { it is WidgetsPage }
+        }
+        if (wanted >= 0 && pageRenders(wanted)) return wanted
+        val clock = pages.indexOfFirst { it is ClockPage }
+        return if (clock >= 0 && pageRenders(clock)) clock else wanted.coerceAtLeast(0)
+    }
+
+    /** False when the widgets page would draw nothing in the current orientation. */
+    private fun pageRenders(index: Int): Boolean {
+        if (pages.getOrNull(index) !is WidgetsPage) return true
+        val landscape = currentPhysicalOrientation() == Configuration.ORIENTATION_LANDSCAPE
+        val key = if (landscape) "widget_show_landscape" else "widget_show_portrait"
+        val allowed = prefs.getBoolean(key, true)
+        if (!allowed) {
+            Log.d(TAG, "landing: widgets page hidden in this orientation, falling back")
+        }
+        return allowed
     }
 
     private fun stopPages() {
@@ -702,5 +722,6 @@ class DockDreamService : DreamService() {
 
     private companion object {
         const val KEY_LAST_PAGE = "dream_last_page"
+        const val TAG = "DockDream"
     }
 }
