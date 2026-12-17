@@ -1,5 +1,6 @@
 package com.mobinshahidi.dock.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -12,11 +13,19 @@ private val DockShapes = Shapes(
     large = RoundedCornerShape(12.dp),
 )
 
-/** Dark-first Dock theme: m062x tokens, flat depth, one accent hue. */
+/**
+ * Dock theme: m062x tokens, flat depth, one accent hue, in whichever skin the
+ * system is in. Assigning [Dock.isLight] here — before the scheme is handed to
+ * MaterialTheme — is what makes every `Dock.*` read in the screens below follow
+ * a system day/night flip. The value is not read back inside this composition,
+ * so the write cannot loop.
+ */
 @Composable
 fun DockTheme(content: @Composable () -> Unit) {
+    val light = !isSystemInDarkTheme()
+    if (Dock.isLight != light) Dock.isLight = light
     MaterialTheme(
-        colorScheme = DockColorScheme,
+        colorScheme = dockColorScheme(light),
         shapes = DockShapes,
         typography = DockTypography,
         content = content,

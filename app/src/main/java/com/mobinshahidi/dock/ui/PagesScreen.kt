@@ -305,15 +305,20 @@ fun PagesScreen(nav: NavController) {
 
                 // ---- Live swipe order ----
                 PreviewStrip(sequence.filter { it.enabled })
-            } else {
-                // ---- Landing page ----
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabelCaps("Landing page")
-                    Text(
-                        "Swipe is off. Dock shows only this page while charging.",
-                        style = DockType.bodySm,
-                        color = Dock.Mid,
-                    )
+            }
+
+            // ---- Main screen — selectable whether or not swipe is on (R5-2) ----
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabelCaps("Main screen")
+                Text(
+                    if (swipe) {
+                        "The screensaver opens on this page. You can still swipe to the others while charging."
+                    } else {
+                        "Swipe is off. Dock shows only this page while charging."
+                    },
+                    style = DockType.bodySm,
+                    color = Dock.Mid,
+                )
                     sequence.forEach { page ->
                         val active = page.id == landing
                         Row(
@@ -349,7 +354,6 @@ fun PagesScreen(nav: NavController) {
                         }
                     }
                 }
-            }
         }
 
         DockSnackbar(

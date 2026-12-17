@@ -148,11 +148,6 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     }
 
     val bound = slots.count { it.slot.provider != null }
-    val arrangementText = when {
-        bound <= 1 -> "Arrangement follows the number of widgets (1 full card)"
-        bound == 2 -> "Arrangement follows the number of widgets (2 stacked cards)"
-        else -> "Arrangement follows the number of widgets (3 stacked bands)"
-    }
 
     Box(Modifier.fillMaxWidth().background(Dock.Bg)) {
         Column(
@@ -195,12 +190,11 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         Text("How pages work", style = DockType.titleMd, color = Dock.Ink)
                     }
                     Text(
-                        "Each page holds up to 3 widgets, shown side by side while " +
-                            "charging. Swipe left or right on the screensaver to move " +
-                            "between pages. Clock and Photos are full-screen pages you " +
-                            "can include from the Pages list. Auto arrangement follows " +
-                            "your widget count — add or remove widgets and the layout " +
-                            "follows.",
+                        "Each page holds up to 3 widgets. Swipe left or right on the " +
+                            "screensaver to move between pages. Clock and Photos are " +
+                            "full-screen pages you can include from the Pages list. " +
+                            "Size and place widgets yourself with Edit dock — there is " +
+                            "no automatic layout any more.",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
@@ -224,44 +218,6 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         ) {
                             Text("Got it", style = DockType.labelMd, color = Dock.OnAccent)
                         }
-                    }
-                }
-            }
-
-            // ---- Auto arrangement note + diagram ----
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(Card12)
-                    .background(Dock.Panel)
-                    .border(1.dp, Dock.Rule, Card12)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Auto arrangement", style = DockType.titleMd, color = Dock.Ink)
-                    Text(arrangementText, style = DockType.bodySm, color = Dock.Mid)
-                }
-                val bands = if (bound <= 1) 1 else bound
-                Column(
-                    modifier = Modifier
-                        .size(width = 44.dp, height = 64.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Dock.Sunk)
-                        .border(1.dp, Dock.Rule2, RoundedCornerShape(4.dp))
-                        .padding(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    repeat(bands) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Dock.AccentSoft)
-                                .border(1.dp, Dock.Accent, RoundedCornerShape(4.dp))
-                        )
                     }
                 }
             }
@@ -304,16 +260,6 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                                 slotNumber = index + 1,
                                 onChange = { pickerSlot = index },
                                 onRemove = { removeTarget = RemoveTarget(index, view.label) },
-                                onSize = { size ->
-                                    WidgetSlots.setSize(ctx, pageNum, index, size)
-                                    slots = loadSlots(ctx, pageNum)
-                                    snackbar = "Slot ${index + 1} weight: " +
-                                        when (size) {
-                                            "small" -> "Small"
-                                            "large" -> "Large"
-                                            else -> "Medium"
-                                        }
-                                },
                             )
                         }
                     }
@@ -536,9 +482,7 @@ private fun BoundSlotCard(
     slotNumber: Int,
     onChange: () -> Unit,
     onRemove: () -> Unit,
-    onSize: (String) -> Unit,
 ) {
-    val sizeValue = if (view.slot.size in listOf("small", "medium", "large")) view.slot.size else "medium"
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -579,43 +523,10 @@ private fun BoundSlotCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Weight: " + when (sizeValue) {
-                        "small" -> "Small"
-                        "large" -> "Large"
-                        else -> "Medium"
-                    },
+                    "Sized and placed in Edit dock",
                     style = DockType.bodySm,
                     color = Dock.Mid,
                 )
-            }
-        }
-
-        // S / M / L weight
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(Dock.Sunk)
-                .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
-                .padding(4.dp),
-        ) {
-            listOf("small" to "Small", "medium" to "Medium", "large" to "Large").forEach { (value, label) ->
-                val selected = value == sizeValue
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 36.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) Dock.Accent else Dock.Sunk)
-                        .clickable { onSize(value) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = DockType.labelMd,
-                        color = if (selected) Dock.OnAccent else Dock.Mid,
-                    )
-                }
             }
         }
 

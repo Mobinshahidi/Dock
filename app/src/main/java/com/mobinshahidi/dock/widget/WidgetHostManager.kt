@@ -372,23 +372,16 @@ class WidgetHostManager private constructor(
         return (if (w > 0) w else 120) to (if (h > 0) h else 80)
     }
 
-    /** Continuous per-slot scale (settings S/M/L maps to0.7/1.0/1.3). */
-    fun slotScale(slotIndex: Int): Float {
-        val def = PreferenceManager.getDefaultSharedPreferences(context)
-        def.getFloat("slot_scale_${slotIndex + 1}", -1f).let { if (it > 0f) return it }
-        return when (def.getString("slot_size_${slotIndex + 1}", null)) {
-            "small" -> 0.7f
-            "large" -> 1.3f
-            else -> 1f
-        }
-    }
+    /**
+     * Per-slot scale is gone (R5-4): the S/M/L weight UI was removed and the
+     * free canvas is the only sizing now. Stored `slot_scale_*` /
+     * `slot_size_*` values from older builds are deliberately ignored so a
+     * layout saved while a slot was "small" is no longer rendered shrunk.
+     */
+    fun slotScale(slotIndex: Int): Float = 1f
 
-    /** Vertical scale — falls back to the x scale (S/M/L sets both). */
-    fun slotScaleY(slotIndex: Int): Float {
-        val def = PreferenceManager.getDefaultSharedPreferences(context)
-        def.getFloat("slot_scale_y_${slotIndex + 1}", -1f).let { if (it > 0f) return it }
-        return slotScale(slotIndex)
-    }
+    /** Vertical scale — always 1 with the weight UI gone. */
+    fun slotScaleY(slotIndex: Int): Float = 1f
 
     /**
      * Flex layout pass → now delegates to the free-form canvas: every bound
