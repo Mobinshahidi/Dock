@@ -15,10 +15,10 @@ Dock is a native Android `DreamService` (system screensaver) inspired by the fun
 | Widgets | `AppWidgetHost` / `AppWidgetManager` (framework) | Host third-party home-screen widgets inside the dream |
 | CI | GitHub Actions (Temurin JDK 17, android-actions/setup-android) | Builds debug/release APKs, lint, tests, releases on tags |
 
-Note: `applicationId` is `com.dock.app` while the source package/`namespace` is `com.nousresearch.dock` — relevant when issuing ADB screensaver-component commands.
+Note: `applicationId` is `com.dock.app` while the source package/`namespace` is `com.mobinshahidi.dock` — relevant when issuing ADB screensaver-component commands.
 
 ## Architecture
-Single Android app module (`app/`). Four functional packages under `com.nousresearch.dock`:
+Single Android app module (`app/`). Four functional packages under `com.mobinshahidi.dock`:
 
 - `dream/` — the `DreamService` itself plus the custom animated clock view.
 - `settings/` — launcher-visible settings Activity wiring every preference to SharedPreferences and the managers.
@@ -28,11 +28,11 @@ Single Android app module (`app/`). Four functional packages under `com.nousrese
 The two managers are process-wide singletons (`getInstance`) so the `SettingsActivity` and the running `DockDreamService` share the same configuration/state and SharedPreferences. UI is XML-inflated; the clock is a custom-drawn `View`.
 
 ### File Map
-- `app/src/main/java/com/nousresearch/dock/dream/DockDreamService.kt` — the `DreamService`. Inflates `dream_dock`, wires clock/date/battery/slideshow/widgets, handles orientation rebuilds, battery broadcasts, and clock customization from prefs.
-- `app/src/main/java/com/nousresearch/dock/dream/AnimatedClockView.kt` — custom `View` that draws `HH:mm`, ticks each second, animates digit changes, and renders 5 styles (DEFAULT/BUBBLY/NEON/GRADIENT/OUTLINE).
-- `app/src/main/java/com/nousresearch/dock/settings/SettingsActivity.kt` — launcher entry point. Hosts `DockSettingsFragment` with toggles, photo picker, widget pickers, RGB+hex color dialog, font upload, and the auto-start guide dialog.
-- `app/src/main/java/com/nousresearch/dock/slideshow/PhotoSlideshowManager.kt` — singleton; Glide-backed two-ImageView crossfade engine with scrim overlay and configurable interval.
-- `app/src/main/java/com/nousresearch/dock/widget/WidgetHostManager.kt` — singleton; manages `AppWidgetHost`, 1–3 slot containers, widget binding/permission flow, per-slot sizing, persistence in a private prefs file.
+- `app/src/main/java/com/mobinshahidi/dock/dream/DockDreamService.kt` — the `DreamService`. Inflates `dream_dock`, wires clock/date/battery/slideshow/widgets, handles orientation rebuilds, battery broadcasts, and clock customization from prefs.
+- `app/src/main/java/com/mobinshahidi/dock/dream/AnimatedClockView.kt` — custom `View` that draws `HH:mm`, ticks each second, animates digit changes, and renders 5 styles (DEFAULT/BUBBLY/NEON/GRADIENT/OUTLINE).
+- `app/src/main/java/com/mobinshahidi/dock/settings/SettingsActivity.kt` — launcher entry point. Hosts `DockSettingsFragment` with toggles, photo picker, widget pickers, RGB+hex color dialog, font upload, and the auto-start guide dialog.
+- `app/src/main/java/com/mobinshahidi/dock/slideshow/PhotoSlideshowManager.kt` — singleton; Glide-backed two-ImageView crossfade engine with scrim overlay and configurable interval.
+- `app/src/main/java/com/mobinshahidi/dock/widget/WidgetHostManager.kt` — singleton; manages `AppWidgetHost`, 1–3 slot containers, widget binding/permission flow, per-slot sizing, persistence in a private prefs file.
 - `app/src/main/AndroidManifest.xml` — declares `DockDreamService` (BIND_DREAM_SERVICE), launcher `SettingsActivity`, and `<queries>` for app-widget provider visibility.
 - `app/src/main/res/layout/dream_dock.xml` / `layout-land/dream_dock.xml` — portrait/landscape dream layouts (clock container, widget rail, slideshow front/back ImageViews, scrim).
 - `app/src/main/res/xml/dream_config.xml` — dream metadata (settings activity link).
@@ -126,7 +126,7 @@ Runtime entry: launcher icon opens `SettingsActivity`; the screensaver entry is 
 ## Known Issues / TODOs
 - Release APK is **unsigned** (`app-release-unsigned.apk`) — no signing config in the build.
 - `versionName` is `0.1.0-alpha`, `versionCode` 1 — early/alpha.
-- `applicationId` (`com.dock.app`) differs from the code package (`com.nousresearch.dock`); ADB component string must use the applicationId.
+- `applicationId` (`com.dock.app`) differs from the code package (`com.mobinshahidi.dock`); ADB component string must use the applicationId.
 - Night auto-dim has declared pref keys (`night_dim_*`) but no implementing logic is present in the read sources, despite README marking phase 5 done.
 - `setContentResolverForTest` in `PhotoSlideshowManager` is a no-op placeholder.
 - Auto-start reliability across OEM/AOSP variants is fragile — hence the in-app ADB fallback guide. Several past commits address dream-launch crashes and orientation handling.

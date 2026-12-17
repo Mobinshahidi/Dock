@@ -10,7 +10,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <com.nousresearch.dock.widget.WidgetCanvasLayout
+    <com.mobinshahidi.dock.widget.WidgetCanvasLayout
         android:id="@+id/widget_rail"
         android:layout_width="0dp"
         android:layout_height="0dp"

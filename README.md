@@ -140,7 +140,7 @@ Open the Dock app from your launcher to access the full settings panel:
 Dock/
 ├── app/
 │   ├── src/main/
-│   │   ├── java/com/nousresearch/dock/
+│   │   ├── java/com/mobinshahidi/dock/
 │   │   │   ├── dream/           # DockDreamService + AnimatedClockView + pages/
 │   │   │   ├── settings/        # SettingsActivity + ClockStylePreviewPreference
 │   │   │   ├── slideshow/       # PhotoSlideshowManager — crossfade engine
