@@ -48,7 +48,7 @@ internal fun parseDigitColors(raw: String?): Map<String, String> {
     if (raw.isNullOrBlank()) return DEFAULT_DIGIT_COLORS
     val parsed = raw.split(",").mapNotNull { part ->
         val pieces = part.split(":")
-        if (pieces.size == 2 && isHex(pieces[1])) pieces[0] to pieces[1].lowercase(Locale.getDefault())
+        if (pieces.size == 2 && isHex(pieces[1])) pieces[0] to normalizeHex(pieces[1])
         else null
     }.toMap()
     return DEFAULT_DIGIT_COLORS + parsed

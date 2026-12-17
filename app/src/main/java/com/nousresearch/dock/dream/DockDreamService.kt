@@ -33,6 +33,8 @@ import com.nousresearch.dock.dream.pages.DreamPage
 import com.nousresearch.dock.dream.pages.PhotosPage
 import com.nousresearch.dock.dream.pages.ViewListAdapter
 import com.nousresearch.dock.ui.PagesPrefs
+import com.nousresearch.dock.ui.DIGIT_ELS
+import com.nousresearch.dock.ui.parseDigitColors
 import com.nousresearch.dock.dream.pages.WidgetsPage
 import com.nousresearch.dock.slideshow.PhotoSlideshowManager
 import com.nousresearch.dock.widget.WidgetHostManager
@@ -346,6 +348,12 @@ class DockDreamService : DreamService() {
         if (params != null) clockContainer.layoutParams = params
     }
 
+    /** Parses `#rrggbb` / `#aarrggbb` to a colour int, or null when unusable. */
+    private fun colorOrNull(hex: String?): Int? {
+        if (hex.isNullOrBlank()) return null
+        return try { Color.parseColor(hex.trim()) } catch (e: Exception) { null }
+    }
+
     private fun applyClockCustomization() {
         if (!::clockDisplay.isInitialized) return
         val clockPercent = prefs.getInt(getString(R.string.pref_key_clock_font_size), 100)
@@ -430,17 +438,28 @@ class DockDreamService : DreamService() {
         val batteryHex = prefs.getString(getString(R.string.pref_key_battery_color), null) ?: colorHex
         try { batteryStatus.setTextColor(Color.parseColor(batteryHex)) } catch (e: Exception) {}
 
-        // Per-digit bubble colors — comma-separated hex, e.g. "#ff0000,#00ff00,..."
-        val digitColorsStr = prefs.getString(getString(R.string.pref_key_clock_color_bubble), null)
-        if (digitColorsStr != null) {
-            try {
-                val ints = digitColorsStr.split(",").map { Color.parseColor(it.trim()) }
-                clockDisplay.bubbleDigitColors = ints.toIntArray()
-            } catch (_: Exception) {
-                clockDisplay.bubbleDigitColors = null
-            }
+        // Per-digit colour layer: the same keys the settings preview reads
+        // (clock_digit_colors + clock_digit_color_mode). The old code read
+        // clock_color_bubble here and split it on commas — that key holds a
+        // single style hex, so the screensaver never showed per-digit colours.
+        val digitMode = prefs.getString("clock_digit_color_mode", "per_digit") ?: "per_digit"
+        val digitMap = parseDigitColors(prefs.getString("clock_digit_colors", null))
+        val perDigit = if (digitMode == "per_digit") {
+            DIGIT_ELS.mapNotNull { el -> colorOrNull(digitMap[el.id]) }
+                .takeIf { it.size == DIGIT_ELS.size }
         } else {
-            clockDisplay.bubbleDigitColors = null
+            null
+        }
+        clockDisplay.digitColors = perDigit?.toIntArray()
+        // The bubble style draws its own per-glyph path; feed it the same values.
+        clockDisplay.bubbleDigitColors = perDigit?.toIntArray()
+
+        // Uniform mode: one colour for every glyph, overriding the style colour
+        // exactly like the preview does.
+        if (digitMode == "uniform") {
+            colorOrNull(prefs.getString("clock_color_uniform", null))?.let {
+                clockDisplay.clockColor = it
+            }
         }
 
         // Gradient style colors — comma-separated hex list of 2+ colors

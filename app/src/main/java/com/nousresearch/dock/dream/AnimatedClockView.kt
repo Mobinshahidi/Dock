@@ -95,6 +95,15 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     /** Per-digit colors for BUBBLE style (5 entries: H1, H2, :, M1, M2). */
     var bubbleDigitColors: IntArray? = null
 
+    /**
+     * Per-digit colour layer (5 entries: H1, H2, :, M1, M2) read from
+     * `clock_digit_colors`. Applies to EVERY style, mirroring the settings
+     * preview: when set, each glyph is drawn with its own colour and the
+     * style's single-colour / gradient / glow rendering is skipped for the
+     * glyphs (the style still drives typeface, weight and tracking).
+     */
+    var digitColors: IntArray? = null
+
     /** Custom mixture of 2+ colors for GRADIENT style. When null or <2 entries, uses [clockColor]-derived gradient. */
     var gradientColors: IntArray? = null
 
@@ -382,6 +391,15 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
         val textY = cy - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2f
 
+        // Per-digit colour layer wins over the style colour for every style,
+        // exactly like the settings preview (5 glyphs, 24h only — the preview
+        // falls back to the style colour in 12h, and so does this).
+        val cols = digitColors
+        if (cols != null && cols.size >= 5 && clockStyle != ClockStyle.BUBBLE && displayText.length == 5) {
+            drawPerDigit(canvas, cx, textY, cols)
+            return
+        }
+
         when (clockStyle) {
             ClockStyle.DEFAULT -> drawPlain(canvas, cx, textY)
             ClockStyle.MONO -> drawPlain(canvas, cx, textY)
@@ -467,7 +485,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
         // Per-digit colors override the gradient. Works in both 12h and 24h
         // format; drawBubblePerDigit() handles the variable-width 12h hour.
-        val digitCols = bubbleDigitColors
+        val digitCols = digitColors ?: bubbleDigitColors
         if (digitCols != null && digitCols.size >= 5) {
             drawBubblePerDigit(canvas, cx, cy, textY, hh, mm, digitCols)
             paint.textAlign = Paint.Align.CENTER
@@ -594,6 +612,48 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             paint.alpha = oldAlpha
         } else {
             canvas.drawText(displayText, baseX, baseY, paint)
+        }
+    }
+
+    /**
+     * Per-digit colour layer for every non-bubble style: lays the run out
+     * glyph by glyph, colours each one, and keeps the crossfade + scale
+     * transition that [drawTextWithAnim] applies on the single-colour path.
+     *
+     * The style's own effects (neon glow, gradient shader, outline stroke)
+     * are skipped here — the settings preview renders the per-digit layer the
+     * same way, as plain per-glyph colour, so preview and screensaver match.
+     */
+    private fun drawPerDigit(canvas: Canvas, cx: Float, textY: Float, cols: IntArray) {
+        val (sxo, syo) = shakeOffset(0f, clockSize * 0.06f)
+        val baseX = cx + sxo
+        val baseY = textY + syo
+
+        fun drawRun(text: String, colors: IntArray?, alpha: Float, scale: Float) {
+            paint.textAlign = Paint.Align.LEFT
+            if (scale != 1f) {
+                canvas.save()
+                canvas.scale(scale, scale, baseX, baseY - clockSize * 0.33f)
+            }
+            val widths = FloatArray(text.length) { i -> paint.measureText(text[i].toString()) }
+            var x = baseX - widths.sum() / 2f
+            val a = (alpha * 255f).coerceIn(0f, 255f).toInt()
+            for (i in text.indices) {
+                paint.color = colors?.getOrNull(i) ?: clockColor
+                paint.alpha = a
+                canvas.drawText(text[i].toString(), x, baseY, paint)
+                x += widths[i]
+            }
+            if (scale != 1f) canvas.restore()
+            paint.textAlign = Paint.Align.CENTER
+            paint.alpha = 255
+        }
+
+        if (animEnabled && animFraction < 1f && prevText.isNotEmpty()) {
+            drawRun(prevText, null, (1f - animFraction) * (1f - animFraction), 1f)
+            drawRun(displayText, cols, animFraction, 0.82f + 0.18f * animFraction)
+        } else {
+            drawRun(displayText, cols, 1f, 1f)
         }
     }
 

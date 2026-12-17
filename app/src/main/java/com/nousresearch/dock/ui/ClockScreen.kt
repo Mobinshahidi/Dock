@@ -97,7 +97,20 @@ internal fun parseHex(hex: String): Color? = try {
 }
 
 internal fun isHex(value: String): Boolean =
-    Regex("^#[0-9a-fA-F]{6}$").matches(value.trim())
+    Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(value.trim())
+
+/**
+ * Normalises hex to the form the rest of the app stores and parses.
+ *
+ * 8-digit input is accepted (it used to be rejected outright, which silently
+ * dropped saved colours such as `#ff64a9c2`); a leading `ff` alpha is stripped
+ * so the value collapses back to `#rrggbb`, while real alpha is preserved for
+ * `Color.parseColor`.
+ */
+internal fun normalizeHex(value: String): String {
+    val v = value.trim().lowercase(Locale.getDefault())
+    return if (Regex("^#ff[0-9a-f]{6}$").matches(v)) "#" + v.substring(3) else v
+}
 
 // ---------------------------------------------------------------------------
 
@@ -689,8 +702,9 @@ fun ClockScreen(nav: NavController) {
                                             HexField(
                                                 initial = value,
                                                 onCommit = { hex ->
-                                                    colorValues = colorValues + (row.key to hex.lowercase(Locale.getDefault()))
-                                                    prefs.edit().putString(row.key, hex.lowercase(Locale.getDefault())).apply()
+                                                    val committed = normalizeHex(hex)
+                                                    colorValues = colorValues + (row.key to committed)
+                                                    prefs.edit().putString(row.key, committed).apply()
                                                 },
                                             )
                                             Box(
@@ -989,8 +1003,8 @@ internal fun HexField(initial: String, onCommit: (String) -> Unit) {
     // Commit the moment a full valid hex exists — a debounce used to eat the
     // edit when Done was tapped within the window.
     LaunchedEffect(text) {
-        if (isHex(text) && !text.equals(initial, ignoreCase = true)) {
-            onCommit(text)
+        if (isHex(text) && !normalizeHex(text).equals(normalizeHex(initial), ignoreCase = true)) {
+            onCommit(normalizeHex(text))
         }
     }
 }
