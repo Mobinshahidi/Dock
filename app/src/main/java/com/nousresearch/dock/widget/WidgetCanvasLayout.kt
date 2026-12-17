@@ -238,6 +238,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     // ------------------------------------------------------------------
 
     private var waitingLogged = 0
+    private var layoutRetries = 0
 
     /** Apply persisted (or auto-placed) rects to the children. */
     fun applyPositions() {
@@ -250,10 +251,21 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                         "shown=$isShown visibility=$visibility attached=$isAttachedToWindow",
                 )
             }
-            post { applyPositions() }
+            // A rail that is GONE (the per-orientation widget toggle is off in
+            // this orientation) never gets a layout pass, so an unbounded
+            // re-post here spins the main thread at 100% for as long as the
+            // screensaver runs — measured as the cause of slow charging while
+            // dreaming. Retry only while the view can actually be laid out,
+            // at frame cadence, and stop after ~1.4s; when the view really
+            // gets a size, onSizeChanged applies the real layout.
+            if (isAttachedToWindow && isShown && layoutRetries < 90) {
+                layoutRetries++
+                postDelayed({ applyPositions() }, 16L)
+            }
             return
         }
         waitingLogged = 0
+        layoutRetries = 0
         val cw = canvasWf()
         val ch = canvasHf()
         val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
