@@ -196,7 +196,8 @@ class DockDreamService : DreamService() {
 
     /** Hide system bars for an immersive dream experience. */
     private fun applySystemUiFlags() {
-        window?.decorView?.systemUiVisibility = (
+        val decor = window?.decorView ?: return
+        decor.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -204,6 +205,19 @@ class DockDreamService : DreamService() {
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
+        // The legacy flags are not always honoured by the DreamActivity
+        // wrapper: the status bar stayed up and its alarm indicator drew over
+        // the screensaver (R4-3, the small clock icon top-right). Ask for the
+        // bars to be hidden explicitly as well.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window?.setDecorFitsSystemWindows(false)
+            val types = android.view.WindowInsets.Type.statusBars() or
+                android.view.WindowInsets.Type.navigationBars()
+            window?.insetsController?.apply {
+                hide(types)
+                systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
     }
 
     /**
@@ -384,6 +398,25 @@ class DockDreamService : DreamService() {
 
         val baseClockSize = displayResources.getDimension(R.dimen.clock_text_size)
         clockDisplay.clockSize = baseClockSize * clockPercent / 100f
+
+        // Digit spacing (percent of the clock size) and weight, mirroring the
+        // Typography controls in the settings preview (R4-4 / R4-5).
+        val spacingPct = prefs.getInt("clock_digit_spacing", 0)
+        clockDisplay.digitSpacingPx = clockDisplay.clockSize * spacingPct / 100f
+        clockDisplay.digitWeight = prefs.getString("clock_digit_weight", "normal") ?: "normal"
+
+        // The date and the battery readout are separate views from the digits,
+        // so they would otherwise stay frozen while everything else springs.
+        clockDisplay.onShakeFrame = { dx, dy ->
+            if (::dateDisplay.isInitialized) {
+                dateDisplay.translationX = dx
+                dateDisplay.translationY = dy
+            }
+            if (::batteryStatus.isInitialized) {
+                batteryStatus.translationX = dx
+                batteryStatus.translationY = dy
+            }
+        }
 
         // Date size: responsive to orientation (dimens differ per layout) and
         // scaled by the user's date-size preference.
@@ -601,11 +634,11 @@ class DockDreamService : DreamService() {
     // ------------------------------------------------------------------
 
     private fun registerSensor() {
-        // Shake-to-wobble is opt-in (design default: Off) and the
-        // battery-saver preset disables the sensor entirely.
-        if (!prefs.getBoolean("shake_wobble", false) ||
-            prefs.getBoolean("battery_saver_preset", true)
-        ) return
+        // Shake-to-wobble is opt-in via shake_wobble. The battery-saver preset
+        // used to gate this too, and because that pref defaults to on it left
+        // shake_wobble=true doing nothing at all — the user asked for the
+        // wobble, so the sensor follows that switch alone (R4-1).
+        if (!prefs.getBoolean("shake_wobble", false)) return
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
             // UI delay: fast enough to catch a shake impulse, still light on power

@@ -142,6 +142,12 @@ fun ClockScreen(nav: NavController) {
     var font by remember(resumeTick) {
         mutableStateOf(prefs.getString(getString(com.nousresearch.dock.R.string.pref_key_clock_font), "default") ?: "default")
     }
+    var digitSpacing by remember(resumeTick) {
+        mutableStateOf(prefs.getInt("clock_digit_spacing", 0))
+    }
+    var digitWeight by remember(resumeTick) {
+        mutableStateOf(prefs.getString("clock_digit_weight", "normal") ?: "normal")
+    }
     var is24h by remember(resumeTick) {
         mutableStateOf(prefs.getBoolean(getString(com.nousresearch.dock.R.string.pref_key_clock_24h), true))
     }
@@ -292,22 +298,34 @@ fun ClockScreen(nav: NavController) {
                         val shapeMode = prefs.getString("digit_size_mode", null) ?: "per_digit"
                         val uniformShape = prefs.getInt("digit_shape_uniform", 100)
                         val shapes = parseShapeMap(prefs)
+                        // Spacing is a percent of the digit size (the dream
+                        // converts it the same way), weight overrides the
+                        // style's own default exactly like effectiveTypeface().
+                        val spacingPct = prefs.getInt("clock_digit_spacing", 0)
+                        val weightPref = prefs.getString("clock_digit_weight", "normal") ?: "normal"
+                        val spacingSp = (spacingPct / 100f) * DockType.displayLg.fontSize.value
                         val glyphStyle = DockType.displayLg.copy(
                             fontFamily = previewFont,
-                            fontWeight = when (font) {
-                                "sans-serif-light" -> FontWeight.Light
-                                "sans-serif-thin" -> FontWeight.Thin
-                                else -> when (style) {
-                                    "bubble" -> FontWeight.Bold
-                                    "neon" -> FontWeight.Medium
-                                    else -> FontWeight.SemiBold
+                            fontWeight = when (weightPref) {
+                                "light" -> FontWeight.Light
+                                "bold" -> FontWeight.Bold
+                                else -> when (font) {
+                                    "sans-serif-light" -> FontWeight.Light
+                                    "sans-serif-thin" -> FontWeight.Thin
+                                    else -> when (style) {
+                                        "bubble" -> FontWeight.Bold
+                                        "neon" -> FontWeight.Medium
+                                        else -> FontWeight.SemiBold
+                                    }
                                 }
                             },
-                            letterSpacing = when (style) {
-                                "bubble" -> 1.5.sp
-                                "neon" -> 3.sp
-                                else -> DockType.displayLg.letterSpacing
-                            },
+                            letterSpacing = (
+                                when (style) {
+                                    "bubble" -> 1.5f
+                                    "neon" -> 3f
+                                    else -> DockType.displayLg.letterSpacing.value
+                                } + spacingSp
+                                ).sp,
                         )
                         val perGlyph = digitMode == "per_digit" && is24h && timeText.length == DIGIT_ELS.size
                         when {
@@ -503,6 +521,72 @@ fun ClockScreen(nav: NavController) {
                                     .apply()
                             },
                         )
+                        Divider()
+                        // Digit spacing — gap between the clock digits (R4-4)
+                        SliderRow(
+                            title = "Digit spacing",
+                            value = digitSpacing,
+                            onChange = { digitSpacing = it },
+                            onCommit = {
+                                prefs.edit().putInt("clock_digit_spacing", digitSpacing).apply()
+                            },
+                            range = -10f..60f,
+                        )
+                        Divider()
+                        // Digit weight — Light / Normal / Bold (R4-5)
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Digit weight", style = DockType.titleMd, color = Dock.Ink)
+                                Text(
+                                    when (digitWeight) {
+                                        "light" -> "Light"
+                                        "bold" -> "Bold"
+                                        else -> "Normal"
+                                    },
+                                    style = DockType.bodySm,
+                                    color = Dock.Mid,
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(
+                                    "light" to "Light", "normal" to "Normal", "bold" to "Bold",
+                                ).forEach { (value, label) ->
+                                    val active = value == digitWeight
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 36.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (active) Dock.AccentSoft else Dock.Sunk)
+                                            .border(
+                                                1.dp,
+                                                if (active) Dock.Accent else Dock.Rule,
+                                                RoundedCornerShape(999.dp),
+                                            )
+                                            .clickable {
+                                                digitWeight = value
+                                                prefs.edit()
+                                                    .putString("clock_digit_weight", value)
+                                                    .apply()
+                                                toast("Weight: $label")
+                                            }
+                                            .padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            label,
+                                            style = DockType.labelMd,
+                                            color = if (active) Dock.AccentInk else Dock.Mid,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Divider()
                         // Font family chips
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -950,7 +1034,13 @@ private fun Divider() {
 }
 
 @Composable
-private fun SliderRow(title: String, value: Int, onChange: (Int) -> Unit, onCommit: () -> Unit) {
+private fun SliderRow(
+    title: String,
+    value: Int,
+    onChange: (Int) -> Unit,
+    onCommit: () -> Unit,
+    range: ClosedFloatingPointRange<Float> = 50f..150f,
+) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -963,7 +1053,7 @@ private fun SliderRow(title: String, value: Int, onChange: (Int) -> Unit, onComm
             value = value.toFloat(),
             onValueChange = { onChange(it.toInt()) },
             onValueChangeFinished = onCommit,
-            valueRange = 50f..150f,
+            valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = Dock.Accent,
                 activeTrackColor = Dock.Accent,

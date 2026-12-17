@@ -183,6 +183,20 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     private var shakeDirX = 0f
     private var shakeDirY = 0f
 
+    // Digit controls mirrored from the settings preview (set by the dream).
+    /** Extra space between glyphs in px; 0 keeps the natural advance. */
+    var digitSpacingPx: Float = 0f
+
+    /** "light" | "normal" | "bold" — see [effectiveTypeface]. */
+    var digitWeight: String = "normal"
+
+    /**
+     * Called on every frame of a shake with the whole-clock offset in px, so
+     * sibling views (date, battery readout) can wobble with the digits instead
+     * of staying frozen while everything else moves.
+     */
+    var onShakeFrame: ((dx: Float, dy: Float) -> Unit)? = null
+
     // Neon glow cache (regenerated only when the rendered glyphs change — ~1/min)
     private var glowBitmap: Bitmap? = null
     private var glowCacheKey: String? = null
@@ -240,6 +254,9 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         animator?.cancel()
         shakeAnimator?.cancel()
         shakeFraction = 1f
+        // A cancelled shake must not leave the date/battery views parked
+        // off-centre.
+        onShakeFrame?.invoke(0f, 0f)
         stopIdleAnimation()
     }
 
@@ -270,6 +287,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             interpolator = LinearInterpolator()
             addUpdateListener {
                 shakeFraction = it.animatedFraction
+                // Siblings (date, battery) follow the same offset so the whole
+                // readout wobbles, not just the digits.
+                val off = shakeOffset(0f, clockSize * 0.06f)
+                onShakeFrame?.invoke(off.first, off.second)
                 invalidate()
             }
             start()
@@ -488,7 +509,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         paint.style = Paint.Style.FILL_AND_STROKE
         paint.strokeJoin = Paint.Join.ROUND
         paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = clockSize * 0.11f
+        paint.strokeWidth = clockSize * bubbleStrokeScale()
         paint.textAlign = Paint.Align.LEFT
 
         // Per-digit colors override the gradient. Works in both 12h and 24h
@@ -506,23 +527,25 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         val mmW = paint.measureText(mm)
         val dotR = clockSize * 0.085f
         val gap = dotR * 3.4f
-        val totalW = hhW + gap + mmW
+        val sp = digitSpacingPx
+        // Four inter-element slots (h1| h2| colon| m1| m2).
+        val totalW = hhW + gap + mmW + sp * 4f
         val startX = cx - totalW / 2f
 
         val (c1, c2) = bubbleGradientColors()
         paint.shader = LinearGradient(startX, 0f, startX + totalW, 0f, c1, c2, Shader.TileMode.CLAMP)
 
-        val wHH = shakeOffset(0f, clockSize * 0.06f)
-        canvas.drawText(hh, startX + wHH.first, textY + wHH.second, paint)
-        val wMM = shakeOffset(2.4f, clockSize * 0.06f)
-        canvas.drawText(mm, startX + hhW + gap + wMM.first, textY + wMM.second, paint)
+        val wHH = shakeOffset(0f, bubbleDigitAmp())
+        drawSpaced(canvas, hh, startX + wHH.first, textY + wHH.second, sp)
+        val wMM = shakeOffset(2.4f, bubbleDigitAmp())
+        drawSpaced(canvas, mm, startX + hhW + sp * 3f + gap + wMM.first, textY + wMM.second, sp)
         paint.shader = null
 
         // Colon dots bounce hardest.
-        val dotCx = startX + hhW + gap / 2f
+        val dotCx = startX + hhW + sp * 2f + gap / 2f
         dotPaint.color = bubbleDotColor()
-        val wTop = shakeOffset(1.1f, clockSize * 0.11f)
-        val wBot = shakeOffset(3.7f, clockSize * 0.11f)
+        val wTop = shakeOffset(1.1f, bubbleDotAmp())
+        val wBot = shakeOffset(3.7f, bubbleDotAmp())
         canvas.drawCircle(dotCx + wTop.first, cy - dotR * 1.5f + wTop.second, dotR, dotPaint)
         canvas.drawCircle(dotCx + wBot.first, cy + dotR * 1.5f + wBot.second, dotR, dotPaint)
 
@@ -543,48 +566,55 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     ) {
         val dotR = clockSize * 0.085f
         val gap = dotR * 3.4f
+        val sp = digitSpacingPx
         val hhW = paint.measureText(hh)
         val mmW = paint.measureText(mm)
         val totalW = hhW + gap + mmW
-        val startX = cx - totalW / 2f
+        // Every element is pushed one slot further by the spacing control
+        // (h1=0, h2=1, colon=2, m1=3, m2=4), so pull the run back by two
+        // slots to keep it centred.
+        val startX = cx - totalW / 2f - sp * 2f
 
         if (hh.length >= 2) {
             // First hour digit
             val h1 = hh.substring(0, 1)
-            val d1 = shakeOffset(0f, clockSize * 0.06f)
+            val d1 = shakeOffset(0f, bubbleDigitAmp())
             paint.color = cols[0]
             val h1W1 = paint.measureText(h1)
             val (s0x, s0y) = shapeFor(0)
-            withGlyphScale(canvas, startX + d1.first, h1W1, textY + d1.second, s0x, s0y) {
-                canvas.drawText(h1, startX + d1.first, textY + d1.second, paint)
+            val x1 = startX + d1.first
+            withGlyphScale(canvas, x1, h1W1, textY + d1.second, s0x, s0y) {
+                canvas.drawText(h1, x1, textY + d1.second, paint)
             }
 
             // Second hour digit
             val h2 = hh.substring(1)
             val h1W = paint.measureText(h1)
-            val d2 = shakeOffset(0.8f, clockSize * 0.06f)
+            val d2 = shakeOffset(0.8f, bubbleDigitAmp())
             paint.color = cols[1]
             val h2W = paint.measureText(h2)
             val (s1x, s1y) = shapeFor(1)
-            withGlyphScale(canvas, startX + h1W + d2.first, h2W, textY + d2.second, s1x, s1y) {
-                canvas.drawText(h2, startX + h1W + d2.first, textY + d2.second, paint)
+            val x2 = startX + h1W + sp + d2.first
+            withGlyphScale(canvas, x2, h2W, textY + d2.second, s1x, s1y) {
+                canvas.drawText(h2, x2, textY + d2.second, paint)
             }
         } else {
             // Single-digit 12h hour (1-9): draw with the "ones" digit color.
-            val d2 = shakeOffset(0.8f, clockSize * 0.06f)
+            val d2 = shakeOffset(0.8f, bubbleDigitAmp())
             paint.color = cols[1]
             val hhW1 = paint.measureText(hh)
             val (s1x, s1y) = shapeFor(1)
-            withGlyphScale(canvas, startX + d2.first, hhW1, textY + d2.second, s1x, s1y) {
-                canvas.drawText(hh, startX + d2.first, textY + d2.second, paint)
+            val xh = startX + sp + d2.first
+            withGlyphScale(canvas, xh, hhW1, textY + d2.second, s1x, s1y) {
+                canvas.drawText(hh, xh, textY + d2.second, paint)
             }
         }
 
         // Colon dots
-        val dotCx = startX + hhW + gap / 2f
+        val dotCx = startX + hhW + sp * 2f + gap / 2f
         dotPaint.color = cols[2]
-        val dTop = shakeOffset(1.1f, clockSize * 0.11f)
-        val dBot = shakeOffset(3.7f, clockSize * 0.11f)
+        val dTop = shakeOffset(1.1f, bubbleDotAmp())
+        val dBot = shakeOffset(3.7f, bubbleDotAmp())
         val (s2x, s2y) = shapeFor(2)
         val scaleDots = s2x != 1f || s2y != 1f
         if (scaleDots) {
@@ -597,27 +627,43 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
         // First minute digit
         val m1 = mm.substring(0, 1)
-        val d3 = shakeOffset(2.4f, clockSize * 0.06f)
+        val d3 = shakeOffset(2.4f, bubbleDigitAmp())
         paint.color = cols[3]
         val m1W1 = paint.measureText(m1)
         val (s3x, s3y) = shapeFor(3)
-        withGlyphScale(canvas, startX + hhW + gap + d3.first, m1W1, textY + d3.second, s3x, s3y) {
-            canvas.drawText(m1, startX + hhW + gap + d3.first, textY + d3.second, paint)
+        val x3 = startX + hhW + sp * 3f + gap + d3.first
+        withGlyphScale(canvas, x3, m1W1, textY + d3.second, s3x, s3y) {
+            canvas.drawText(m1, x3, textY + d3.second, paint)
         }
 
         // Second minute digit
         val m2 = mm.substring(1)
         val m1W = paint.measureText(m1)
-        val d4 = shakeOffset(3.2f, clockSize * 0.06f)
+        val d4 = shakeOffset(3.2f, bubbleDigitAmp())
         paint.color = cols[4]
         val m2W = paint.measureText(m2)
         val (s4x, s4y) = shapeFor(4)
-        withGlyphScale(canvas, startX + hhW + gap + m1W + d4.first, m2W, textY + d4.second, s4x, s4y) {
-            canvas.drawText(m2, startX + hhW + gap + m1W + d4.first, textY + d4.second, paint)
+        val x4 = startX + hhW + sp * 4f + gap + m1W + d4.first
+        withGlyphScale(canvas, x4, m2W, textY + d4.second, s4x, s4y) {
+            canvas.drawText(m2, x4, textY + d4.second, paint)
         }
 
         paint.style = Paint.Style.FILL
         paint.strokeWidth = 0f
+    }
+
+    /** Draws [text] left-aligned from [x], adding [sp] px between glyphs. */
+    private fun drawSpaced(canvas: Canvas, text: String, x: Float, y: Float, sp: Float) {
+        if (sp == 0f) {
+            canvas.drawText(text, x, y, paint)
+            return
+        }
+        var cursor = x
+        for (ch in text) {
+            val glyph = ch.toString()
+            canvas.drawText(glyph, cursor, y, paint)
+            cursor += paint.measureText(glyph) + sp
+        }
     }
 
     /**
@@ -629,6 +675,18 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         val (sxo, syo) = shakeOffset(0f, clockSize * 0.06f)
         val baseX = cx + sxo
         val baseY = textY + syo
+
+        // Letter-spacing path: the run has to be laid out glyph by glyph, so
+        // it gets its own drawer (with the same crossfade as the plain path).
+        if (digitSpacingPx != 0f) {
+            if (animEnabled && animFraction < 1f && prevText.isNotEmpty()) {
+                drawSpacedRun(canvas, baseX, baseY, prevText, (1f - animFraction) * (1f - animFraction), 1f)
+                drawSpacedRun(canvas, baseX, baseY, displayText, animFraction, 0.82f + 0.18f * animFraction)
+            } else {
+                drawSpacedRun(canvas, baseX, baseY, displayText, 1f, 1f)
+            }
+            return
+        }
 
         if (animEnabled && animFraction < 1f && prevText.isNotEmpty()) {
             val oldAlpha = paint.alpha
@@ -648,6 +706,43 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         } else {
             canvas.drawText(displayText, baseX, baseY, paint)
         }
+    }
+
+    /**
+     * Draws [text] glyph by glyph with the spacing control applied, keeping
+     * the crossfade/scale transition of [drawTextWithAnim].
+     */
+    private fun drawSpacedRun(
+        canvas: Canvas, baseX: Float, baseY: Float,
+        text: String, alpha: Float, scale: Float,
+    ) {
+        paint.textAlign = Paint.Align.LEFT
+        if (scale != 1f) {
+            canvas.save()
+            canvas.scale(scale, scale, baseX, baseY - clockSize * 0.33f)
+        }
+        val sp = digitSpacingPx
+        val widths = FloatArray(text.length) { i -> paint.measureText(text[i].toString()) }
+        var x = baseX - (widths.sum() + sp * (text.length - 1)) / 2f
+        val a = (alpha * 255f).coerceIn(0f, 255f).toInt()
+        val oldAlpha = paint.alpha
+        for (i in text.indices) {
+            paint.alpha = a
+            canvas.drawText(text[i].toString(), x, baseY, paint)
+            x += widths[i] + sp
+        }
+        paint.alpha = oldAlpha
+        if (scale != 1f) canvas.restore()
+        paint.textAlign = Paint.Align.CENTER
+    }
+
+    /** Distinct spring phase per element so glyphs do not move in lockstep. */
+    private fun phaseFor(index: Int): Float = when (index) {
+        0 -> 0f
+        1 -> 0.8f
+        2 -> 1.6f
+        3 -> 2.4f
+        else -> 3.2f
     }
 
     /**
@@ -675,6 +770,23 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         canvas.restore()
     }
 
+    /**
+     * Stroke fused into the fill that makes BUBBLE read as fat rounded
+     * numerals. Weight drives it, and the default ("normal") is heavier than
+     * the original 0.11 so the style is visibly bolder out of the box (R4-5).
+     */
+    private fun bubbleStrokeScale(): Float = when (digitWeight) {
+        "light" -> 0.07f
+        "bold" -> 0.18f
+        else -> 0.14f
+    }
+
+    /** BUBBLE springs harder than every other style (R4-5: "more wobble"). */
+    private fun bubbleDigitAmp(): Float = clockSize * 0.10f
+
+    /** The colon dots bounce hardest of all. */
+    private fun bubbleDotAmp(): Float = clockSize * 0.17f
+
     /** Shape scale for element [i] (0..4), or 1f/1f when unset. */
     private fun shapeFor(i: Int): Pair<Float, Float> {
         val s = digitShapes ?: return 1f to 1f
@@ -693,9 +805,8 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
      * same way, as plain per-glyph colour, so preview and screensaver match.
      */
     private fun drawPerDigit(canvas: Canvas, cx: Float, textY: Float, cols: IntArray) {
-        val (sxo, syo) = shakeOffset(0f, clockSize * 0.06f)
-        val baseX = cx + sxo
-        val baseY = textY + syo
+        val baseX = cx
+        val baseY = textY
 
         fun drawRun(text: String, colors: IntArray?, alpha: Float, scale: Float) {
             paint.textAlign = Paint.Align.LEFT
@@ -703,18 +814,25 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
                 canvas.save()
                 canvas.scale(scale, scale, baseX, baseY - clockSize * 0.33f)
             }
+            val sp = digitSpacingPx
             val widths = FloatArray(text.length) { i -> paint.measureText(text[i].toString()) }
-            var x = baseX - widths.sum() / 2f
+            var x = baseX - (widths.sum() + sp * (text.length - 1)) / 2f
             val a = (alpha * 255f).coerceIn(0f, 255f).toInt()
             for (i in text.indices) {
                 paint.color = colors?.getOrNull(i) ?: clockColor
                 paint.alpha = a
                 val advance = widths[i]
                 val (sx, sy) = shapeFor(i)
-                withGlyphScale(canvas, x, advance, baseY, sx, sy) {
-                    canvas.drawText(text[i].toString(), x, baseY, paint)
+                // Every glyph springs on its own phase, so all elements
+                // wobble independently instead of the run sliding as one
+                // block (R4-1: "all of them wobble correctly").
+                val (dx, dy) = shakeOffset(phaseFor(i), clockSize * 0.06f)
+                val gx = x + dx
+                val gy = baseY + dy
+                withGlyphScale(canvas, gx, advance, gy, sx, sy) {
+                    canvas.drawText(text[i].toString(), gx, gy, paint)
                 }
-                x += advance
+                x += advance + sp
             }
             if (scale != 1f) canvas.restore()
             paint.textAlign = Paint.Align.CENTER
@@ -773,12 +891,28 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     /** Some styles dictate their own font family regardless of the user pick. */
     private fun effectiveTypeface(): Typeface {
         val base = clockTypeface ?: Typeface.DEFAULT
+        // User weight first: "light" cannot be expressed as a style flag on an
+        // arbitrary family, so it falls back to the platform light face when no
+        // custom font is loaded.
+        val weighted = when (digitWeight) {
+            "bold" -> Typeface.create(base, Typeface.BOLD)
+            "light" -> if (clockTypeface != null) {
+                Typeface.create(base, Typeface.NORMAL)
+            } else {
+                Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }
+            else -> Typeface.create(base, Typeface.NORMAL)
+        }
         return when (clockStyle) {
             ClockStyle.NEON -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
             ClockStyle.MONO -> Typeface.MONOSPACE
-            ClockStyle.GRADIENT -> Typeface.create(base, Typeface.BOLD)
-            ClockStyle.BUBBLE -> Typeface.create(base, Typeface.BOLD)
-            else -> base
+            // These two are bold by design, but "light" still wins so the
+            // control is never a no-op.
+            ClockStyle.GRADIENT ->
+                if (digitWeight == "light") weighted else Typeface.create(weighted, Typeface.BOLD)
+            ClockStyle.BUBBLE ->
+                if (digitWeight == "light") weighted else Typeface.create(weighted, Typeface.BOLD)
+            else -> weighted
         }
     }
 
