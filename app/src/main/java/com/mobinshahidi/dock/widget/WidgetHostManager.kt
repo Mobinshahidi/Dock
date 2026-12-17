@@ -73,6 +73,109 @@ class WidgetHostManager private constructor(
     private var currentIsLandscape = false
     private var editingSurface = false
 
+    /** Which widget page this rail is bound to (1 = the classic page-1 keys). */
+    var pageNum: Int = 1
+        private set
+
+    private fun widgetPrefs(): SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Base binding key for this page, before any orientation suffix. */
+    private fun bindingBase(slot: Int): String =
+        if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$slot" else "page${pageNum}_slot$slot"
+
+    /**
+     * Orientation suffix in effect for this surface: the Edit dock edits the
+     * orientation named by the scope, the screensaver uses the orientation the
+     * phone is actually in; [LayoutScope.BOTH] shares one layout (null).
+     */
+    private fun suffix(): String? {
+        val scope = LayoutScope.get(PreferenceManager.getDefaultSharedPreferences(context))
+        if (scope == LayoutScope.BOTH) return null
+        val landscape = if (editingSurface) scope == LayoutScope.LANDSCAPE else currentIsLandscape
+        return if (landscape) "_l" else "_p"
+    }
+
+    /** Binding key this surface reads and writes right now. */
+    private fun bindingKey(slot: Int): String = bindingBase(slot) + (suffix() ?: "")
+
+    /** Rect key base for this page; page 1 keeps living in the default prefs. */
+    private fun rectBase(slot: Int): String =
+        if (pageNum == 1) "slot_rect_${slot + 1}" else "page${pageNum}_slot_rect_${slot + 1}"
+
+    private fun rectPrefs(): SharedPreferences =
+        if (pageNum == 1) PreferenceManager.getDefaultSharedPreferences(context) else widgetPrefs()
+
+    private fun rectKey(slot: Int): String = rectBase(slot) + (suffix() ?: "")
+
+    /**
+     * First use of a split scope copies the shared layout into the per
+     * orientation keys, so choosing Portrait/Landscape never makes a widget or
+     * a rectangle vanish. Idempotent: it only fills keys that do not exist.
+     */
+    private fun seedSplitKeys() {
+        val s = suffix() ?: return
+        val rp = rectPrefs()
+        for (i in 0 until slotCount) {
+            val base = rectBase(i)
+            val shared = rp.getString(base, null) ?: continue
+            if (rp.getString(base + s, null) == null) {
+                rp.edit().putString(base + s, shared).apply()
+            }
+        }
+        val wp = widgetPrefs()
+        for (i in 0 until slotCount) {
+            val base = bindingBase(i)
+            val provider = wp.getString("${base}_provider", null) ?: continue
+            if (wp.getString("${base}${s}_provider", null) == null) {
+                wp.edit()
+                    .putString("${base}${s}_provider", provider)
+                    .putInt("${base}${s}_id", wp.getInt("${base}_id", -1))
+                    .apply()
+            }
+        }
+        Log.d(TAG, "seedSplitKeys: page=$pageNum suffix=$s done")
+    }
+
+    /**
+     * "Apply to both" (R5-3): copy the layout currently being edited (the
+     * scope's orientation) into the shared keys and into the other
+     * orientation's keys, so both orientations end up identical.
+     */
+    fun applyToBoth() {
+        val s = suffix() ?: return
+        val other = if (s == "_l") "_p" else "_l"
+        val rp = rectPrefs()
+        val re = rp.edit()
+        for (i in 0 until slotCount) {
+            val base = rectBase(i)
+            val cur = rp.getString(base + s, null)
+            if (cur == null) {
+                re.remove(base).remove(base + other)
+            } else {
+                re.putString(base, cur).putString(base + other, cur)
+            }
+        }
+        re.apply()
+
+        val wp = widgetPrefs()
+        val we = wp.edit()
+        for (i in 0 until slotCount) {
+            val base = bindingBase(i)
+            val provider = wp.getString("${base}${s}_provider", null)
+            val id = wp.getInt("${base}${s}_id", -1)
+            if (provider == null || id == -1) {
+                we.remove("${base}_provider").remove("${base}_id")
+                    .remove("${base}${other}_provider").remove("${base}${other}_id")
+            } else {
+                we.putString("${base}_provider", provider).putInt("${base}_id", id)
+                    .putString("${base}${other}_provider", provider).putInt("${base}${other}_id", id)
+            }
+        }
+        we.apply()
+        Log.d(TAG, "applyToBoth: page=$pageNum from suffix=$s")
+    }
+
     // Themed context for RemoteViews inflation (set by init)
     private var viewContext: Context = context
 
@@ -84,12 +187,14 @@ class WidgetHostManager private constructor(
      *   there (otherwise a user who turned widgets off in portrait gets an empty,
      *   uneditable canvas).
      */
-    fun init(widgetRail: ViewGroup, isLandscape: Boolean, editingSurface: Boolean = false) {
+    fun init(widgetRail: ViewGroup, isLandscape: Boolean, editingSurface: Boolean = false, pageNum: Int = 1) {
         this.widgetRail = widgetRail
         this.editingSurface = editingSurface
         this.viewContext = widgetRail.context.applicationContext
         this.currentIsLandscape = isLandscape
+        this.pageNum = pageNum
         loadPersistedState()
+        seedSplitKeys()
         createSlotViews()
         // Re-parent already-bound host views into the new slot containers —
         // the rail instance may have changed (screensaver ↔ Edit dock).
@@ -281,9 +386,10 @@ class WidgetHostManager private constructor(
     }
 
     private fun bindPersistedWidget(slotIndex: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val flattened = prefs.getString("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_provider", null)
-        val appWidgetId = prefs.getInt("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_id", -1)
+        val prefs = widgetPrefs()
+        val key = bindingKey(slotIndex)
+        val flattened = prefs.getString("${key}_provider", null)
+        val appWidgetId = prefs.getInt("${key}_id", -1)
         if (flattened != null && appWidgetId != -1) {
             val provider = ComponentName.unflattenFromString(flattened)
             if (provider != null) {
@@ -402,17 +508,16 @@ class WidgetHostManager private constructor(
      * null on first use — the canvas auto-places and persists at once.
      */
     fun readSlotRect(slotIndex: Int): FloatArray? {
-        val raw = PreferenceManager.getDefaultSharedPreferences(context)
-            .getString("slot_rect_${slotIndex + 1}", null) ?: return null
+        val raw = rectPrefs().getString(rectKey(slotIndex), null) ?: return null
         val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
         if (parts.size != 4) return null
         return floatArrayOf(parts[0], parts[1], parts[2], parts[3])
     }
 
     fun persistSlotRect(slotIndex: Int, x: Float, y: Float, w: Float, h: Float) {
-        PreferenceManager.getDefaultSharedPreferences(context).edit()
+        rectPrefs().edit()
             .putString(
-                "slot_rect_${slotIndex + 1}",
+                rectKey(slotIndex),
                 "%.4f,%.4f,%.4f,%.4f".format(
                     x.coerceIn(0f, 1f),
                     y.coerceIn(0f, 1f),
@@ -494,18 +599,18 @@ class WidgetHostManager private constructor(
     }
 
     private fun persistWidget(slotIndex: Int, provider: ComponentName, appWidgetId: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_provider", provider.flattenToString())
-            .putInt("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_id", appWidgetId)
+        val key = bindingKey(slotIndex)
+        widgetPrefs().edit()
+            .putString("${key}_provider", provider.flattenToString())
+            .putInt("${key}_id", appWidgetId)
             .apply()
     }
 
     private fun clearPersistedWidget(slotIndex: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_provider")
-            .remove("${PREFS_KEY_SLOT_PREFIX}${slotIndex}_id")
+        val key = bindingKey(slotIndex)
+        widgetPrefs().edit()
+            .remove("${key}_provider")
+            .remove("${key}_id")
             .apply()
     }
 

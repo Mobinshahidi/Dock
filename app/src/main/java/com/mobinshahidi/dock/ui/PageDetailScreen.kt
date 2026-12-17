@@ -84,6 +84,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     // First edit syncs the rail to the redesign's fixed3-slot model.
     remember { WidgetSlots.ensureRail(ctx) }
     var slots by remember(resumeTick) { mutableStateOf(loadSlots(ctx, pageNum)) }
+    val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
     var guideDismissed by remember {
         mutableStateOf(PagesPrefs.prefs(ctx).getBoolean("page_detail_guide_dismissed", false))
     }
@@ -168,6 +169,38 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
+                }
+            }
+
+            // ---- Page switcher (R5-6): jump between widget pages ----
+            if (widgetPages.size > 1) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Dock.Sunk)
+                        .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    widgetPages.forEach { id ->
+                        val active = id == pageId
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) Dock.Accent else Dock.Sunk)
+                                .clickable { if (!active) nav.navigate("page_detail/$id") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Page ${PagesPrefs.pageNumOf(id)}",
+                                style = DockType.labelMd,
+                                color = if (active) Dock.OnAccent else Dock.Mid,
+                            )
+                        }
+                    }
                 }
             }
 

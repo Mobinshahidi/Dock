@@ -273,8 +273,12 @@ class DockDreamService : DreamService() {
                     if (PagesPrefs.photosEnabled(prefs) &&
                         prefs.getBoolean("slideshow_enabled", true)
                     ) built.add(PhotosPage(displayContext))
-                else ->
-                    if (id == PagesPrefs.firstWidgetId(prefs)) built.add(WidgetsPage(displayContext, isLandscape))
+                // Every widget page renders with its own bindings and layout
+                // (R5-6); the singleton host manager rebinds to whichever
+                // page is actually on screen.
+                else -> built.add(
+                    WidgetsPage(displayContext, isLandscape, PagesPrefs.pageNumOf(id)),
+                )
             }
         }
         if (built.isEmpty()) built.add(WidgetsPage(displayContext, isLandscape))

@@ -1,11 +1,20 @@
 package com.mobinshahidi.dock.ui
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -17,32 +26,56 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavHostController
+import androidx.preference.PreferenceManager
 import com.mobinshahidi.dock.ui.theme.Dock
 import com.mobinshahidi.dock.ui.theme.DockType
+import com.mobinshahidi.dock.widget.LayoutScope
 import com.mobinshahidi.dock.widget.WidgetCanvasLayout
 import com.mobinshahidi.dock.widget.WidgetHostManager
-import androidx.compose.foundation.layout.Arrangement
-import android.content.res.Configuration
+
+private val Pill = RoundedCornerShape(999.dp)
 
 /**
- * "Edit dock" — run the widgets page OUTSIDE the screensaver: the same
- * free-form canvas with the real hosted widgets. Move, resize, add —
- * whatever is set here is exactly what the screensaver renders (both read
- * the same persisted normalized rects).
+ * "Edit dock" — run a widget page OUTSIDE the screensaver: the same free-form
+ * canvas with the real hosted widgets. Move, resize, add — whatever is set
+ * here is exactly what the screensaver renders (both read the same persisted
+ * normalized rects).
+ *
+ * Two switchers sit on top of it (R5-3 / R5-6):
+ *  - which widget page is being edited (pages come from the Pages screen),
+ *  - which orientation the layout applies to (Both / Portrait / Landscape),
+ *    with "Apply to both" copying the current layout across.
  */
 @Composable
 fun EditorScreen(nav: NavHostController) {
     val ctx = LocalContext.current
     val hostManager = remember { WidgetHostManager.getInstance(ctx) }
     val resumeTick = rememberResumeTick()
-    val pickerRoute = remember(resumeTick) {
-        "page_detail/${PagesPrefs.firstWidgetId(PagesPrefs.prefs(ctx))}"
+    val prefs = remember { PagesPrefs.prefs(ctx) }
+    val scopePrefs = remember { PreferenceManager.getDefaultSharedPreferences(ctx) }
+
+    var selectedPageId by remember(resumeTick) {
+        mutableStateOf(PagesPrefs.firstWidgetId(prefs))
     }
+    var scope by remember(resumeTick) {
+        mutableStateOf(LayoutScope.get(scopePrefs))
+    }
+    var refreshTick by remember { mutableStateOf(0) }
+    var snackbar by remember { mutableStateOf<String?>(null) }
+    fun toast(msg: String) {
+        snackbar = msg
+    }
+
+    val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
+    val pageNum = PagesPrefs.pageNumOf(selectedPageId)
+    val pickerRoute = "page_detail/$selectedPageId"
+
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
 
     // Real orientation: the manager used to be told `false` here, so the editor
@@ -51,37 +84,76 @@ fun EditorScreen(nav: NavHostController) {
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    // Bindings may have changed while we were away (picker flow or a
-    // removal in Widget pages) — full stop/init/start rebinds from prefs
-    // so the canvas always mirrors the stored state.
-    LaunchedEffect(resumeTick, canvasRef, isLandscape) {
+    // Bindings may have changed while we were away (picker flow or a removal
+    // in Widget pages), and the page/scope switchers change which keys the
+    // manager reads — full stop/init/start rebinds from prefs each time.
+    LaunchedEffect(resumeTick, canvasRef, isLandscape, selectedPageId, scope, refreshTick) {
         canvasRef?.let {
             hostManager.stop()
-            hostManager.init(it, isLandscape, editingSurface = true)
+            hostManager.init(it, isLandscape, editingSurface = true, pageNum = pageNum)
             hostManager.start()
         }
     }
 
-    Scaffold(
-        topBar = {
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        // ---- Top bar ----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
+            Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
+            Spacer(Modifier.weight(1f))
+            CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
+        }
+
+        // ---- Page switcher (R5-6) ----
+        if (widgetPages.size > 1) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 12.dp)
+                    .clip(Pill)
+                    .background(Dock.Sunk)
+                    .border(1.dp, Dock.Rule, Pill)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
-                Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
-                Spacer(Modifier.weight(1f))
-                CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
+                widgetPages.forEach { id ->
+                    val active = id == selectedPageId
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 36.dp)
+                            .clip(Pill)
+                            .background(if (active) Dock.Accent else Dock.Sunk)
+                            .clickable {
+                                if (!active) {
+                                    selectedPageId = id
+                                    toast("Page ${PagesPrefs.pageNumOf(id)}")
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Page ${PagesPrefs.pageNumOf(id)}",
+                            style = DockType.labelMd,
+                            color = if (active) Dock.OnAccent else Dock.Mid,
+                        )
+                    }
+                }
             }
-        },
-    ) { padding ->
+        }
+
+        // ---- Canvas ----
         Box(
             Modifier
-                .fillMaxSize()
-                .padding(padding),
+                .fillMaxWidth()
+                .weight(1f),
         ) {
             AndroidView(
                 factory = { c ->
@@ -102,5 +174,78 @@ fun EditorScreen(nav: NavHostController) {
                     .padding(bottom = 12.dp),
             )
         }
+
+        // ---- Layout scope + Apply to both (R5-3) ----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                LayoutScope.BOTH to "Both",
+                LayoutScope.PORTRAIT to "Portrait",
+                LayoutScope.LANDSCAPE to "Landscape",
+            ).forEach { (value, label) ->
+                val active = value == scope
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(Pill)
+                        .background(if (active) Dock.Accent else Dock.Sunk)
+                        .border(1.dp, if (active) Dock.Accent else Dock.Rule, Pill)
+                        .clickable {
+                            if (!active) {
+                                scope = value
+                                LayoutScope.set(scopePrefs, value)
+                                toast("Layout scope: $label")
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = DockType.labelMd,
+                        color = if (active) Dock.OnAccent else Dock.Mid,
+                    )
+                }
+            }
+        }
+        if (scope != LayoutScope.BOTH) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 8.dp)
+                    .heightIn(min = 44.dp)
+                    .clip(Pill)
+                    .background(Dock.Panel)
+                    .border(1.dp, Dock.Rule2, Pill)
+                    .clickable {
+                        hostManager.applyToBoth()
+                        refreshTick++
+                        toast("Layout copied to both orientations")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Apply to both orientations",
+                    style = DockType.labelMd,
+                    color = Dock.AccentInk,
+                )
+            }
+        }
+    }
+
+    DockSnackbar(
+        message = snackbar,
+        onDismiss = { snackbar = null },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .widthIn(max = 380.dp),
+    )
     }
 }
