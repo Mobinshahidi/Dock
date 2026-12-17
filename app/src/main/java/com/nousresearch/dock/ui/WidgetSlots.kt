@@ -36,8 +36,20 @@ object WidgetSlots {
         val provider = p.getString("${k}_provider", null)?.let(ComponentName::unflattenFromString)
         val id = p.getInt("${k}_id", -1)
         val scale = scalePrefs(context, pageNum).getFloat(scaleKey(pageNum, slot), -1f)
+        // Mirror WidgetHostManager.slotScale()'s fallback chain: a legacy
+        // `slot_size_N` with no numeric `slot_scale_N` still drives the render,
+        // so the picker must report it instead of claiming "medium" for a slot
+        // that is actually drawn at 0.7x or 1.3x.
+        val legacy = if (pageNum == 1) {
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                .getString("slot_size_${slot + 1}", null)
+        } else {
+            null
+        }
         val size = when {
             scale > 0f -> if (scale < 0.85f) "small" else if (scale > 1.15f) "large" else "medium"
+            legacy == "small" -> "small"
+            legacy == "large" -> "large"
             else -> "medium"
         }
         return Slot(provider, id, size)
