@@ -257,17 +257,9 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 }
             }
 
-            // ---- Orientation: per-widget scope (R6-2), set in Edit dock ----
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelCaps("Orientation")
-                Text(
-                    "Which orientation a widget belongs to is set on the widget " +
-                        "itself: open Edit dock, tap a widget, then choose Both, " +
-                        "Portrait or Landscape.",
-                    style = DockType.bodySm,
-                    color = Dock.Mid,
-                )
-            }
+            // Orientation used to be explained here (R6-2); the editor for it
+            // now lives on each slot card below (R7-5), so the pointer text
+            // that sent people to Edit dock is gone with it.
 
             // ---- Slots ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
