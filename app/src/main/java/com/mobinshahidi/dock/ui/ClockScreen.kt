@@ -327,35 +327,11 @@ fun ClockScreen(nav: NavController) {
                                 } + spacingSp
                                 ).sp,
                         )
-                        val perGlyph = digitMode == "per_digit" && is24h && timeText.length == DIGIT_ELS.size
-                        when {
-                            digitMode == "uniform" -> Text(
-                                timeText,
-                                style = glyphStyle.copy(color = parseHex(uniformColor) ?: timeColor),
-                            )
-
-                            perGlyph -> Row {
-                                DIGIT_ELS.forEachIndexed { i, el ->
-                                    val shape = if (shapeMode == "per_digit") {
-                                        shapes[el.id] ?: (100 to 100)
-                                    } else {
-                                        uniformShape to uniformShape
-                                    }
-                                    Text(
-                                        timeText[i].toString(),
-                                        style = glyphStyle.copy(
-                                            color = parseHex(digitColors[el.id] ?: uniformColor) ?: timeColor,
-                                        ),
-                                        modifier = Modifier.graphicsLayer {
-                                            scaleX = shape.first / 100f
-                                            scaleY = shape.second / 100f
-                                        },
-                                    )
-                                }
-                            }
-
-                            else -> Text(timeText, style = glyphStyle.copy(color = timeColor))
-                        }
+                        // The preview runs the real renderer, so a style tap
+                        // (or a colour, spacing, weight or shape change) shows
+                        // up immediately and matches the screensaver exactly
+                        // (R6-5 / R6-7).
+                        ClockFace(prefs, sizeSp = 44f)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -989,38 +965,13 @@ internal fun saveShapeMap(prefs: android.content.SharedPreferences, map: Map<Str
 /** Renders "22:47" in the look of the given style (cards + preview). */
 @Composable
 internal fun StyleSample(styleId: String, text: String, base: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
-    val outline = styleId == "outline"
-    val styled = base.copy(
-        fontFamily = if (styleId == "mono") SourceCodePro else WixMadefor,
-        fontWeight = when (styleId) {
-            "bubble" -> FontWeight.Bold
-            "neon" -> FontWeight.Medium
-            else -> FontWeight.SemiBold
-        },
-        color = when (styleId) {
-            "default", "neon" -> Dock.AccentInk
-            "bubble", "mono" -> Dock.Ink
-            "gradient" -> Dock.Warm
-            else -> Dock.Mid
-        },
-        letterSpacing = when (styleId) {
-            "bubble" -> 1.sp
-            "neon" -> 2.sp
-            else -> base.letterSpacing
-        },
-    )
-    if (outline) {
-        Box(
-            modifier = modifier
-                .clip(RoundedCornerShape(4.dp))
-                .border(1.dp, Dock.Accent, RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp),
-        ) {
-            Text(text, style = styled)
-        }
-    } else {
-        Text(text, style = styled, modifier = modifier)
+    // The carousel samples run the real renderer too, so what a style looks
+    // like here is exactly what it looks like in the preview and the dream.
+    val ctx = LocalContext.current
+    val prefs = remember {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
     }
+    ClockFace(prefs, modifier = modifier, sizeSp = 22f, styleOverride = styleId)
 }
 
 @Composable

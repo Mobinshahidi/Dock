@@ -34,6 +34,7 @@ import com.mobinshahidi.dock.dream.pages.DreamPage
 import com.mobinshahidi.dock.dream.pages.PhotosPage
 import com.mobinshahidi.dock.dream.pages.ViewListAdapter
 import com.mobinshahidi.dock.ui.PagesPrefs
+import com.mobinshahidi.dock.ui.ClockFaceConfig
 import com.mobinshahidi.dock.ui.DIGIT_ELS
 import com.mobinshahidi.dock.ui.parseDigitColors
 import com.mobinshahidi.dock.ui.parseShapeMap
@@ -395,19 +396,17 @@ class DockDreamService : DreamService() {
 
     private fun applyClockCustomization() {
         if (!::clockDisplay.isInitialized) return
-        val clockPercent = prefs.getInt(getString(R.string.pref_key_clock_font_size), 100)
-        val fontOption = prefs.getString(getString(R.string.pref_key_clock_font), "default") ?: "default"
-        val animEnabled = prefs.getBoolean(getString(R.string.pref_key_transition_animation), true) &&
-            !prefs.getBoolean("battery_saver_preset", true)
 
-        val baseClockSize = displayResources.getDimension(R.dimen.clock_text_size)
-        clockDisplay.clockSize = baseClockSize * clockPercent / 100f
-
-        // Digit spacing (percent of the clock size) and weight, mirroring the
-        // Typography controls in the settings preview (R4-4 / R4-5).
-        val spacingPct = prefs.getInt("clock_digit_spacing", 0)
-        clockDisplay.digitSpacingPx = clockDisplay.clockSize * spacingPct / 100f
-        clockDisplay.digitWeight = prefs.getString("clock_digit_weight", "normal") ?: "normal"
+        // One renderer, one config: the Clock preview, the Home hero and the
+        // style samples call this same ClockFaceConfig.apply, so all four
+        // surfaces agree by construction (R6-7).
+        val oled = prefs.getBoolean(getString(R.string.pref_key_oled_mode), false)
+        ClockFaceConfig.apply(
+            view = clockDisplay,
+            prefs = prefs,
+            baseSizePx = displayResources.getDimension(R.dimen.clock_text_size),
+            dimmed = oled || isNightDimActive(),
+        )
 
         // The date and the battery readout are separate views from the digits,
         // so they would otherwise stay frozen while everything else springs.
@@ -440,53 +439,7 @@ class DockDreamService : DreamService() {
             }
         }
 
-        clockDisplay.clockTypeface = when (fontOption) {
-            "serif" -> Typeface.SERIF
-            "monospace" -> Typeface.MONOSPACE
-            "sans-serif-light" -> Typeface.create("sans-serif-light", Typeface.NORMAL)
-            "sans-serif-thin" -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
-            "custom" -> {
-                val fontFile = prefs.getString(getString(R.string.pref_key_clock_font_file), null)
-                if (fontFile != null) try { Typeface.createFromFile(fontFile) } catch (e: Exception) { Typeface.DEFAULT }
-                else Typeface.DEFAULT
-            }
-            else -> Typeface.DEFAULT
-        }
-        clockDisplay.animEnabled = animEnabled
-        clockDisplay.is24Hour = prefs.getBoolean(getString(R.string.pref_key_clock_24h), true)
-
-        // Dim bright styles (neon/gradient) and slow idle motion when the
-        // screen is darkened, so they cooperate with OLED / night-dim mode.
-        val oled = prefs.getBoolean(getString(R.string.pref_key_oled_mode), false)
-        clockDisplay.dimmed = oled || isNightDimActive()
-
-        // Selected visual style. Set after dimmed so the idle animation that
-        // (re)starts with the style already reflects the dimmed intensity.
-        val style = prefs.getString(getString(R.string.pref_key_clock_style), "default") ?: "default"
-        clockDisplay.clockStyle = when (style) {
-            "bubble" -> AnimatedClockView.ClockStyle.BUBBLE
-            "neon" -> AnimatedClockView.ClockStyle.NEON
-            "mono" -> AnimatedClockView.ClockStyle.MONO
-            "gradient" -> AnimatedClockView.ClockStyle.GRADIENT
-            "outline" -> AnimatedClockView.ClockStyle.OUTLINE
-            else -> AnimatedClockView.ClockStyle.DEFAULT
-        }
-
-        // Per-style color. Use the style-specific key; fall back to universal.
-        val styleColorKey = when (style) {
-            "bubble" -> getString(R.string.pref_key_clock_color_bubble)
-            "neon" -> getString(R.string.pref_key_clock_color_neon)
-            "gradient" -> getString(R.string.pref_key_clock_color_gradient)
-            "mono" -> getString(R.string.pref_key_clock_color_mono)
-            "outline" -> getString(R.string.pref_key_clock_color_outline)
-            else -> getString(R.string.pref_key_clock_color_normal)
-        }
-        val colorHex = prefs.getString(styleColorKey, null)
-            ?: prefs.getString(getString(R.string.pref_key_clock_color), "#c3c2b7")
-            ?: "#c3c2b7"
-        try {
-            clockDisplay.clockColor = Color.parseColor(colorHex)
-        } catch (e: Exception) {}
+        val colorHex = ClockFaceConfig.styleColorHex(prefs)
 
         // Date and battery each have their own independent color, falling back
         // to the clock's color (not the other way around) when unset.
@@ -496,60 +449,9 @@ class DockDreamService : DreamService() {
         val batteryHex = prefs.getString(getString(R.string.pref_key_battery_color), null) ?: colorHex
         try { batteryStatus.setTextColor(Color.parseColor(batteryHex)) } catch (e: Exception) {}
 
-        // Per-digit colour layer: the same keys the settings preview reads
-        // (clock_digit_colors + clock_digit_color_mode). The old code read
-        // clock_color_bubble here and split it on commas — that key holds a
-        // single style hex, so the screensaver never showed per-digit colours.
-        val digitMode = prefs.getString("clock_digit_color_mode", "per_digit") ?: "per_digit"
-        val digitMap = parseDigitColors(prefs.getString("clock_digit_colors", null))
-        val perDigit = if (digitMode == "per_digit") {
-            DIGIT_ELS.mapNotNull { el -> colorOrNull(digitMap[el.id]) }
-                .takeIf { it.size == DIGIT_ELS.size }
-        } else {
-            null
-        }
-        clockDisplay.digitColors = perDigit?.toIntArray()
-        // The bubble style draws its own per-glyph path; feed it the same values.
-        clockDisplay.bubbleDigitColors = perDigit?.toIntArray()
-
-        // Uniform mode: one colour for every glyph, overriding the style colour
-        // exactly like the preview does.
-        if (digitMode == "uniform") {
-            colorOrNull(prefs.getString("clock_color_uniform", null))?.let {
-                clockDisplay.clockColor = it
-            }
-        }
-
-        // Per-digit shape (width x height %) — the same keys the settings
-        // preview reads. The dream never applied them, so shape edits only
-        // ever showed up inside the app.
-        val shapeMode = prefs.getString("digit_size_mode", "per_digit") ?: "per_digit"
-        val uniformShape = prefs.getInt("digit_shape_uniform", 100)
-        val shapeMap = parseShapeMap(prefs)
-        clockDisplay.digitShapes = FloatArray(DIGIT_ELS.size * 2).also { arr ->
-            DIGIT_ELS.forEachIndexed { i, el ->
-                val (w, h) = if (shapeMode == "per_digit") {
-                    shapeMap[el.id] ?: (100 to 100)
-                } else {
-                    uniformShape to uniformShape
-                }
-                arr[i * 2] = w / 100f
-                arr[i * 2 + 1] = h / 100f
-            }
-        }
-
-        // Gradient style colors — comma-separated hex list of 2+ colors
-        val gradStr = prefs.getString(getString(R.string.pref_key_clock_color_gradient), null)
-        if (gradStr != null) {
-            try {
-                val parts = gradStr.split(",").map { Color.parseColor(it.trim()) }
-                clockDisplay.gradientColors = if (parts.size >= 2) parts.toIntArray() else null
-            } catch (_: Exception) {
-                clockDisplay.gradientColors = null
-            }
-        } else {
-            clockDisplay.gradientColors = null
-        }
+        // Per-digit colours, shape, weight, spacing, style and gradient all
+        // come from ClockFaceConfig now — the dream no longer configures the
+        // clock itself, so it cannot drift from the previews.
     }
 
     /**

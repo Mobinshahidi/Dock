@@ -257,7 +257,9 @@ fun HomeScreen(nav: NavController) {
                             .padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(timeText, style = DockType.displayLg, color = Dock.Accent)
+                        // Same renderer as the Clock screen and the screensaver,
+                        // so the hero shows the real style, colours and shape (R6-7).
+                        ClockFace(prefs, sizeSp = 40f, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(4.dp))
                         Text(dateText, style = DockType.bodySm, color = Dock.Mid)
                     }
