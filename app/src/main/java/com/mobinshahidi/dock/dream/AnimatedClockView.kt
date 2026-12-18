@@ -382,7 +382,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             ClockStyle.NEON -> clockSize * 0.5f
             ClockStyle.BUBBLE -> clockSize * 0.28f
             ClockStyle.GRADIENT -> clockSize * 0.1f
-            ClockStyle.OUTLINE -> 3f * density
+            ClockStyle.OUTLINE -> clockSize * 0.08f
             else -> 0f
         }
         val w = (textWidth + extra * 2).toInt() + paddingLeft + paddingRight
@@ -422,9 +422,22 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
         // Per-digit colour layer wins over the style colour for every style,
         // exactly like the settings preview (5 glyphs, 24h only — the preview
-        // falls back to the style colour in 12h, and so does this).
+        // falls back to the style colour in 12h, and so does this). The style
+        // still decides HOW the glyphs are drawn, otherwise every non-bubble
+        // style collapsed into the same plain fill (R6-6).
         val cols = digitColors
         if (cols != null && cols.size >= 5 && clockStyle != ClockStyle.BUBBLE && displayText.length == 5) {
+            when (clockStyle) {
+                ClockStyle.NEON -> drawNeonGlow(canvas, textY)
+                ClockStyle.GRADIENT -> applyRunGradient(cols)
+                ClockStyle.OUTLINE -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = clockSize * 0.05f
+                    paint.strokeJoin = Paint.Join.ROUND
+                    paint.strokeCap = Paint.Cap.ROUND
+                }
+                else -> Unit
+            }
             drawPerDigit(canvas, cx, textY, cols)
             return
         }
@@ -437,6 +450,44 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             ClockStyle.OUTLINE -> drawOutline(canvas, cx, textY)
             ClockStyle.BUBBLE -> drawBubble(canvas, cx, cy, textY)
         }
+    }
+
+    /**
+     * Blurred neon underlay. The glyphs themselves are drawn on top by the
+     * caller, so the glow reads as a real tube rather than a fat stroke.
+     */
+    private fun drawNeonGlow(canvas: Canvas, textY: Float) {
+        ensureGlowBitmap(textY)
+        val glow = glowBitmap ?: return
+        val sv = if (dimmed) 0.55f else 1f
+        val glowColor = Color.HSVToColor(floatArrayOf(neonHue, 1f, sv))
+        glowPaint.colorFilter = PorterDuffColorFilter(glowColor, PorterDuff.Mode.SRC_IN)
+        glowPaint.alpha = if (dimmed) 90 else 200
+        canvas.drawBitmap(glow, 0f, 0f, glowPaint)
+    }
+
+    /**
+     * Gradient fill across the run, built from the per-digit colours so the
+     * gradient style still honours them, with the same mirrored palette and
+     * animated phase sweep the style-only path uses.
+     */
+    private fun applyRunGradient(cols: IntArray) {
+        val band = clockSize * 2f
+        val mirrored = mirrorPalette(cols)
+        val positions = FloatArray(mirrored.size) { i -> i.toFloat() / (mirrored.size - 1) }
+        val shader = LinearGradient(0f, 0f, band, 0f, mirrored, positions, Shader.TileMode.MIRROR)
+        gradientMatrix.reset()
+        gradientMatrix.setTranslate(gradientPhase * band, 0f)
+        shader.setLocalMatrix(gradientMatrix)
+        paint.shader = shader
+    }
+
+    /** Palette mirrored back on itself so the phase shift loops seamlessly. */
+    private fun mirrorPalette(base: IntArray): IntArray {
+        val mirrored = IntArray(base.size * 2 - 1)
+        for (i in base.indices) mirrored[i] = base[i]
+        for (i in 1 until base.size) mirrored[base.size - 1 + i] = base[base.size - 1 - i]
+        return mirrored
     }
 
     private fun drawPlain(canvas: Canvas, cx: Float, textY: Float) {
@@ -488,7 +539,9 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     private fun drawOutline(canvas: Canvas, cx: Float, textY: Float) {
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f * density
+        paint.strokeWidth = clockSize * 0.05f
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeCap = Paint.Cap.ROUND
         drawTextWithAnim(canvas, cx, textY)
         paint.style = Paint.Style.FILL
     }
@@ -583,6 +636,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val h1W1 = paint.measureText(h1)
             val (s0x, s0y) = shapeFor(0)
             val x1 = startX + d1.first
+            drawBubbleBackdrops(canvas, h1, x1, textY + d1.second, cols[0], 0, 0f)
             withGlyphScale(canvas, x1, h1W1, textY + d1.second, s0x, s0y) {
                 canvas.drawText(h1, x1, textY + d1.second, paint)
             }
@@ -595,6 +649,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val h2W = paint.measureText(h2)
             val (s1x, s1y) = shapeFor(1)
             val x2 = startX + h1W + sp + d2.first
+            drawBubbleBackdrops(canvas, h2, x2, textY + d2.second, cols[1], 1, 0f)
             withGlyphScale(canvas, x2, h2W, textY + d2.second, s1x, s1y) {
                 canvas.drawText(h2, x2, textY + d2.second, paint)
             }
@@ -605,6 +660,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val hhW1 = paint.measureText(hh)
             val (s1x, s1y) = shapeFor(1)
             val xh = startX + sp + d2.first
+            drawBubbleBackdrops(canvas, hh, xh, textY + d2.second, cols[1], 1, 0f)
             withGlyphScale(canvas, xh, hhW1, textY + d2.second, s1x, s1y) {
                 canvas.drawText(hh, xh, textY + d2.second, paint)
             }
@@ -632,6 +688,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         val m1W1 = paint.measureText(m1)
         val (s3x, s3y) = shapeFor(3)
         val x3 = startX + hhW + sp * 3f + gap + d3.first
+        drawBubbleBackdrops(canvas, m1, x3, textY + d3.second, cols[3], 3, 0f)
         withGlyphScale(canvas, x3, m1W1, textY + d3.second, s3x, s3y) {
             canvas.drawText(m1, x3, textY + d3.second, paint)
         }
@@ -644,6 +701,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         val m2W = paint.measureText(m2)
         val (s4x, s4y) = shapeFor(4)
         val x4 = startX + hhW + sp * 4f + gap + m1W + d4.first
+        drawBubbleBackdrops(canvas, m2, x4, textY + d4.second, cols[4], 4, 0f)
         withGlyphScale(canvas, x4, m2W, textY + d4.second, s4x, s4y) {
             canvas.drawText(m2, x4, textY + d4.second, paint)
         }
@@ -792,6 +850,45 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     /** The colon dots bounce hardest of all. */
     private fun bubbleDotAmp(): Float = clockSize * 0.17f
+
+    /** Paint for the soft bubble behind each glyph (R6-6). */
+    private val bubbleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Soft translucent pill behind each glyph, sized with that glyph's own
+     * shape scale, so BUBBLE reads as digits sitting in bubbles instead of
+     * as fattened text. Draw before the glyph.
+     */
+    private fun drawBubbleBackdrops(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        color: Int,
+        startIndex: Int,
+        sp: Float,
+    ) {
+        val fm = paint.fontMetrics
+        val pad = clockSize * 0.05f
+        var cursor = x
+        for (i in text.indices) {
+            val advance = paint.measureText(text[i].toString())
+            val (sx, sy) = shapeFor(startIndex + i)
+            val cxg = cursor + advance / 2f
+            val cyg = y + (fm.ascent + fm.descent) / 2f
+            val halfW = (advance / 2f + pad) * sx
+            val halfH = ((fm.descent - fm.ascent) / 2f + pad) * sy
+            val left = cxg - halfW
+            val right = cxg + halfW
+            val top = cyg - halfH
+            val bottom = cyg + halfH
+            val r = minOf((bottom - top) / 2f, (right - left) / 2f)
+            bubbleBgPaint.color = color
+            bubbleBgPaint.alpha = 46
+            canvas.drawRoundRect(left, top, right, bottom, r, r, bubbleBgPaint)
+            cursor += advance + sp
+        }
+    }
 
     /** Shape scale for element [i] (0..4), or 1f/1f when unset. */
     private fun shapeFor(i: Int): Pair<Float, Float> {
