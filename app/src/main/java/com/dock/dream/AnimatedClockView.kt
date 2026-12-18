@@ -877,9 +877,14 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         paint.style = Paint.Style.STROKE
         paint.strokeJoin = Paint.Join.ROUND
         paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = clockSize * 0.09f
-        paint.color = lighten(color, 0.45f)
-        paint.alpha = 96
+        // Alpha stays 255 on purpose: at a lower alpha the lightened tint
+        // composites down to a dark halo over the black screensaver, which
+        // reads as a shadow instead of the soft edge BUBBLE wants. The stroke
+        // is centred, so half of it reaches into the counter — 6% of the clock
+        // size keeps that inside the range where 0/4/6/8/9 stay open.
+        paint.strokeWidth = clockSize * 0.06f
+        paint.color = lighten(color, 0.35f)
+        paint.alpha = 255
         var cursor = x
         for (i in text.indices) {
             val ch = text[i].toString()
