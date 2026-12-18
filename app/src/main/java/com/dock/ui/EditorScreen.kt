@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -212,12 +211,21 @@ fun EditorScreen(nav: NavHostController) {
                     }
                 },
                 modifier = if (swap) {
+                    // The other orientation's aspect, fitted into what is
+                    // available and drawn upright. This used to be a
+                    // quarter-turn of the view: the content came out sideways
+                    // and the rotation swallowed the touch mapping, so nothing
+                    // could be selected or resized in that orientation (R7-2).
+                    // A wide (or tall) box of the right proportions keeps the
+                    // layout readable and every tap where it lands.
+                    val fit = minOf(cw.toFloat() / ch, ch.toFloat() / cw)
+                    val boxW = ch * fit
+                    val boxH = cw * fit
                     Modifier
                         .size(
-                            width = with(density) { ch.toDp() },
-                            height = with(density) { cw.toDp() },
+                            width = with(density) { boxW.toDp() },
+                            height = with(density) { boxH.toDp() },
                         )
-                        .graphicsLayer { rotationZ = 90f }
                         .align(Alignment.Center)
                 } else {
                     Modifier.fillMaxSize()
