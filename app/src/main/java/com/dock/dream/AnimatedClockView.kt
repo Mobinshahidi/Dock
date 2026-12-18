@@ -858,7 +858,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             for (i in 0 until n) bfWidths[i] *= k
             gap *= k
             colonW *= k
-            total = width
+            total = width.toFloat()
         }
 
         var x = (width - total) / 2f
