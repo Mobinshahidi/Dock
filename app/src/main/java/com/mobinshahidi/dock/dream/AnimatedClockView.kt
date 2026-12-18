@@ -78,6 +78,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     var clockSize: Float = 120f
         set(value) {
+            if (field == value) return
             field = value
             paint.textSize = value
             invalidateGlowCache()
