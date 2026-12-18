@@ -342,12 +342,14 @@ class DockDreamService : DreamService() {
 
     /** False when the widgets page would draw nothing in the current orientation. */
     private fun pageRenders(index: Int): Boolean {
-        if (pages.getOrNull(index) !is WidgetsPage) return true
+        val page = pages.getOrNull(index) ?: return true
+        if (page !is WidgetsPage) return true
         val landscape = currentPhysicalOrientation() == Configuration.ORIENTATION_LANDSCAPE
-        val key = if (landscape) "widget_show_landscape" else "widget_show_portrait"
-        val allowed = prefs.getBoolean(key, true)
+        // Per-widget scope decides now (R6-2 / R6-3): the page counts only if
+        // at least one of its widgets is allowed in this orientation.
+        val allowed = WidgetHostManager.pageHasWidget(this, page.pageNum, landscape)
         if (!allowed) {
-            Log.d(TAG, "landing: widgets page hidden in this orientation, falling back")
+            Log.d(TAG, "landing: no widget in scope for this orientation, falling back")
         }
         return allowed
     }

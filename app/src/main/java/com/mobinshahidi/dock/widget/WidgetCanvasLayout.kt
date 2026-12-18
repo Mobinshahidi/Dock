@@ -61,6 +61,15 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var editMode = false
     private var selectedSlot = -1
 
+    /** Fires whenever the selection changes so the editor can show its controls (R6-2). */
+    var onSelectionChanged: ((Int) -> Unit)? = null
+
+    private fun select(slot: Int) {
+        if (selectedSlot == slot) return
+        selectedSlot = slot
+        onSelectionChanged?.invoke(slot)
+    }
+
     // Move state
     private var moveSlot = -1
     private var downX = 0f
@@ -142,7 +151,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                     haptic()
                     val idx = slotAt(e.x, e.y)
                     if (idx >= 0 && manager.isSlotBound(idx)) {
-                        selectedSlot = idx
+                        select(idx)
                         handleAt(idx, e.x, e.y)?.let { beginResize(idx, it) }
                     }
                     invalidate()
@@ -401,7 +410,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         downY = y
         startL = lp.leftMargin
         startT = lp.topMargin
-        selectedSlot = slot
+        select(slot)
         haptic()
     }
 
@@ -443,7 +452,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun beginResize(slot: Int, handle: Handle) {
         val lp = slotChild(slot)?.layoutParams as? FrameLayout.LayoutParams ?: return
         resizeSlot = slot
-        selectedSlot = slot
+        select(slot)
         edgeL = handle.l
         edgeR = handle.r
         edgeT = handle.t
@@ -555,17 +564,17 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                             ?.let {
                                 haptic()
                                 manager.removeWidget(it)
-                                selectedSlot = -1
+                                select(-1)
                                 invalidate()
                             }
                     }
                     tappedPlus -> addWidget()
                     tappedSlot >= 0 -> {
-                        selectedSlot = tappedSlot
+                        select(tappedSlot)
                         invalidate()
                     }
                     tappedEmpty -> {
-                        selectedSlot = -1
+                        select(-1)
                         if (!editAlways) editMode = false
                         invalidate()
                     }

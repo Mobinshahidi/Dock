@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,15 +29,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavHostController
 import androidx.preference.PreferenceManager
 import com.mobinshahidi.dock.ui.theme.Dock
 import com.mobinshahidi.dock.ui.theme.DockType
-import com.mobinshahidi.dock.widget.LayoutScope
 import com.mobinshahidi.dock.widget.WidgetCanvasLayout
 import com.mobinshahidi.dock.widget.WidgetHostManager
 
@@ -63,9 +66,14 @@ fun EditorScreen(nav: NavHostController) {
     var selectedPageId by remember(resumeTick) {
         mutableStateOf(PagesPrefs.firstWidgetId(prefs))
     }
-    var scope by remember(resumeTick) {
-        mutableStateOf(LayoutScope.get(scopePrefs))
+    // Which orientation the surface designs (R6-1): starts on the device's own
+    // orientation, the toolbar chips override it and keep it until changed.
+    var surfaceLandscape by remember(resumeTick) {
+        mutableStateOf(
+            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        )
     }
+    var selectedSlot by remember { mutableStateOf(-1) }
     var refreshTick by remember { mutableStateOf(0) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     fun toast(msg: String) {
@@ -87,10 +95,10 @@ fun EditorScreen(nav: NavHostController) {
     // Bindings may have changed while we were away (picker flow or a removal
     // in Widget pages), and the page/scope switchers change which keys the
     // manager reads — full stop/init/start rebinds from prefs each time.
-    LaunchedEffect(resumeTick, canvasRef, isLandscape, selectedPageId, scope, refreshTick) {
+    LaunchedEffect(resumeTick, canvasRef, surfaceLandscape, selectedPageId, refreshTick) {
         canvasRef?.let {
             hostManager.stop()
-            hostManager.init(it, isLandscape, editingSurface = true, pageNum = pageNum)
+            hostManager.init(it, surfaceLandscape, editingSurface = true, pageNum = pageNum)
             hostManager.start()
         }
     }
@@ -108,6 +116,40 @@ fun EditorScreen(nav: NavHostController) {
             CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
             Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
             Spacer(Modifier.weight(1f))
+            // Orientation switch (R6-1): design one orientation at a time,
+            // independently of how the phone is currently held.
+            Row(
+                Modifier
+                    .clip(Pill)
+                    .background(Dock.Sunk)
+                    .border(1.dp, Dock.Rule, Pill)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                listOf(false to "Portrait", true to "Landscape").forEach { (land, label) ->
+                    val active = land == surfaceLandscape
+                    Box(
+                        Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(Pill)
+                            .background(if (active) Dock.Accent else Dock.Sunk)
+                            .clickable {
+                                if (!active) {
+                                    surfaceLandscape = land
+                                    toast("Designing $label layout")
+                                }
+                            }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = DockType.labelMd,
+                            color = if (active) Dock.OnAccent else Dock.Mid,
+                        )
+                    }
+                }
+            }
             CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
         }
 
@@ -150,20 +192,38 @@ fun EditorScreen(nav: NavHostController) {
         }
 
         // ---- Canvas ----
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .weight(1f),
         ) {
+            val density = LocalDensity.current
+            val cw = constraints.maxWidth
+            val ch = constraints.maxHeight
+            // Designing the other orientation: give the canvas that aspect
+            // ratio and turn it a quarter turn, so what you draw here is what
+            // the screensaver renders in that orientation (R6-1).
+            val swap = surfaceLandscape != isLandscape && cw > 0 && ch > 0
             AndroidView(
                 factory = { c ->
                     WidgetCanvasLayout(c, null).also { canvas ->
                         canvas.editAlways = true
                         canvas.onAddRequest = { nav.navigate(pickerRoute) }
+                        canvas.onSelectionChanged = { selectedSlot = it }
                         canvasRef = canvas
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (swap) {
+                    Modifier
+                        .size(
+                            width = with(density) { ch.toDp() },
+                            height = with(density) { cw.toDp() },
+                        )
+                        .graphicsLayer { rotationZ = 90f }
+                        .align(Alignment.Center)
+                } else {
+                    Modifier.fillMaxSize()
+                },
             )
             Text(
                 "Drag to move · handles to resize · tap + to add",
@@ -175,67 +235,79 @@ fun EditorScreen(nav: NavHostController) {
             )
         }
 
-        // ---- Layout scope + Apply to both (R5-3) ----
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            listOf(
-                LayoutScope.BOTH to "Both",
-                LayoutScope.PORTRAIT to "Portrait",
-                LayoutScope.LANDSCAPE to "Landscape",
-            ).forEach { (value, label) ->
-                val active = value == scope
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(Pill)
-                        .background(if (active) Dock.Accent else Dock.Sunk)
-                        .border(1.dp, if (active) Dock.Accent else Dock.Rule, Pill)
-                        .clickable {
-                            if (!active) {
-                                scope = value
-                                LayoutScope.set(scopePrefs, value)
-                                toast("Layout scope: $label")
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        style = DockType.labelMd,
-                        color = if (active) Dock.OnAccent else Dock.Mid,
-                    )
-                }
+        // ---- Per-widget orientation scope (R6-2) ----
+        if (selectedSlot >= 0) {
+            var scopeValue by remember(selectedSlot, refreshTick) {
+                mutableStateOf(hostManager.widgetScope(selectedSlot))
             }
-        }
-        if (scope != LayoutScope.BOTH) {
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp)
-                    .heightIn(min = 44.dp)
-                    .clip(Pill)
-                    .background(Dock.Panel)
-                    .border(1.dp, Dock.Rule2, Pill)
-                    .clickable {
-                        hostManager.applyToBoth()
-                        refreshTick++
-                        toast("Layout copied to both orientations")
-                    },
-                contentAlignment = Alignment.Center,
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Apply to both orientations",
-                    style = DockType.labelMd,
-                    color = Dock.AccentInk,
+                    "Widget shows in",
+                    style = DockType.bodySm,
+                    color = Dock.Mid,
+                    modifier = Modifier.weight(1f),
                 )
+                listOf(
+                    "both" to "Both",
+                    "p" to "Portrait",
+                    "l" to "Landscape",
+                ).forEach { (value, label) ->
+                    val active = value == scopeValue
+                    Box(
+                        Modifier
+                            .heightIn(min = 36.dp)
+                            .clip(Pill)
+                            .background(if (active) Dock.Accent else Dock.Sunk)
+                            .border(1.dp, if (active) Dock.Accent else Dock.Rule, Pill)
+                            .clickable {
+                                if (!active) {
+                                    scopeValue = value
+                                    hostManager.setWidgetScope(selectedSlot, value)
+                                    toast("Widget shows in: $label")
+                                }
+                            }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = DockType.labelMd,
+                            color = if (active) Dock.OnAccent else Dock.Mid,
+                        )
+                    }
+                }
             }
+        }
+
+        // ---- Apply this layout to both orientations (R5-3) ----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 8.dp)
+                .heightIn(min = 44.dp)
+                .clip(Pill)
+                .background(Dock.Panel)
+                .border(1.dp, Dock.Rule2, Pill)
+                .clickable {
+                    hostManager.applyToBoth()
+                    refreshTick++
+                    toast("Layout copied to both orientations")
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "Apply this layout to both orientations",
+                style = DockType.labelMd,
+                color = Dock.AccentInk,
+            )
         }
     }
 

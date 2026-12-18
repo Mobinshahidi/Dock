@@ -255,29 +255,16 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 }
             }
 
-            // ---- Orientation (the classic portrait/landscape switches) ----
+            // ---- Orientation: per-widget scope (R6-2), set in Edit dock ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LabelCaps("Orientation")
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(Card12)
-                        .background(Dock.Panel)
-                        .border(1.dp, Dock.Rule, Card12)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OrientationSwitch(
-                        title = "Show in portrait",
-                        sub = "Widgets when the phone is upright",
-                        key = "widget_show_portrait",
-                    )
-                    OrientationSwitch(
-                        title = "Show in landscape",
-                        sub = "Widgets when the phone is turned sideways",
-                        key = "widget_show_landscape",
-                    )
-                }
+                Text(
+                    "Which orientation a widget belongs to is set on the widget " +
+                        "itself: open Edit dock, tap a widget, then choose Both, " +
+                        "Portrait or Landscape.",
+                    style = DockType.bodySm,
+                    color = Dock.Mid,
+                )
             }
 
             // ---- Slots ----

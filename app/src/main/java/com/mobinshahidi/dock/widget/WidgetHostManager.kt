@@ -73,6 +73,13 @@ class WidgetHostManager private constructor(
     private var currentIsLandscape = false
     private var editingSurface = false
 
+    /**
+     * Which orientation the Edit dock is designing (R6-1). Set from the
+     * orientation the editor passes to [init]; the screensaver ignores it and
+     * always uses the phone's real orientation.
+     */
+    private var editorIsLandscape = true
+
     /** Which widget page this rail is bound to (1 = the classic page-1 keys). */
     var pageNum: Int = 1
         private set
@@ -85,19 +92,24 @@ class WidgetHostManager private constructor(
         if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$slot" else "page${pageNum}_slot$slot"
 
     /**
-     * Orientation suffix in effect for this surface: the Edit dock edits the
-     * orientation named by the scope, the screensaver uses the orientation the
-     * phone is actually in; [LayoutScope.BOTH] shares one layout (null).
+     * Orientation suffix for this surface. The Edit dock edits the
+     * orientation its switch is on; the screensaver uses the orientation the
+     * phone is actually in. Layout sets are always per orientation, seeded
+     * from the shared keys so an existing layout keeps working untouched.
      */
-    private fun suffix(): String? {
-        val scope = LayoutScope.get(PreferenceManager.getDefaultSharedPreferences(context))
-        if (scope == LayoutScope.BOTH) return null
-        val landscape = if (editingSurface) scope == LayoutScope.LANDSCAPE else currentIsLandscape
-        return if (landscape) "_l" else "_p"
+    private fun suffix(): String = if (editingSurface && !editorIsLandscape) "_p" else "_l"
+
+    /** Which orientation the Edit dock is designing (R6-1). */
+    fun setEditorOrientation(isLandscape: Boolean) {
+        editorIsLandscape = isLandscape
     }
 
-    /** Binding key this surface reads and writes right now. */
-    private fun bindingKey(slot: Int): String = bindingBase(slot) + (suffix() ?: "")
+    /**
+     * Bindings are orientation-independent: which widget sits in a slot is
+     * decided once, and the per-widget scope (R6-2) decides which
+     * orientations show it.
+     */
+    private fun bindingKey(slot: Int): String = bindingBase(slot)
 
     /** Rect key base for this page; page 1 keeps living in the default prefs. */
     private fun rectBase(slot: Int): String =
@@ -106,15 +118,16 @@ class WidgetHostManager private constructor(
     private fun rectPrefs(): SharedPreferences =
         if (pageNum == 1) PreferenceManager.getDefaultSharedPreferences(context) else widgetPrefs()
 
-    private fun rectKey(slot: Int): String = rectBase(slot) + (suffix() ?: "")
+    private fun rectKey(slot: Int): String = rectBase(slot) + suffix()
 
     /**
-     * First use of a split scope copies the shared layout into the per
-     * orientation keys, so choosing Portrait/Landscape never makes a widget or
-     * a rectangle vanish. Idempotent: it only fills keys that do not exist.
+     * First use of an orientation layout copies the shared rectangles into
+     * the per-orientation keys, so an existing layout keeps working and
+     * nothing ever vanishes when you start designing one orientation.
+     * Idempotent: it only fills keys that do not exist yet.
      */
     private fun seedSplitKeys() {
-        val s = suffix() ?: return
+        val s = suffix()
         val rp = rectPrefs()
         for (i in 0 until slotCount) {
             val base = rectBase(i)
@@ -123,27 +136,17 @@ class WidgetHostManager private constructor(
                 rp.edit().putString(base + s, shared).apply()
             }
         }
-        val wp = widgetPrefs()
-        for (i in 0 until slotCount) {
-            val base = bindingBase(i)
-            val provider = wp.getString("${base}_provider", null) ?: continue
-            if (wp.getString("${base}${s}_provider", null) == null) {
-                wp.edit()
-                    .putString("${base}${s}_provider", provider)
-                    .putInt("${base}${s}_id", wp.getInt("${base}_id", -1))
-                    .apply()
-            }
-        }
-        Log.d(TAG, "seedSplitKeys: page=$pageNum suffix=$s done")
+        Log.d(TAG, "seedOrientationRects: page=$pageNum suffix=$s done")
     }
 
     /**
-     * "Apply to both" (R5-3): copy the layout currently being edited (the
-     * scope's orientation) into the shared keys and into the other
-     * orientation's keys, so both orientations end up identical.
+     * "Apply to both" (R5-3): copy the layout currently being edited into the
+     * shared keys and into the other orientation's keys, so both orientations
+     * end up identical. Widget bindings are shared already, so only the
+     * rectangles move.
      */
     fun applyToBoth() {
-        val s = suffix() ?: return
+        val s = suffix()
         val other = if (s == "_l") "_p" else "_l"
         val rp = rectPrefs()
         val re = rp.edit()
@@ -157,23 +160,72 @@ class WidgetHostManager private constructor(
             }
         }
         re.apply()
+        Log.d(TAG, "applyToBoth: page=$pageNum from suffix=$s")
+    }
 
-        val wp = widgetPrefs()
-        val we = wp.edit()
+    // ------------------------------------------------------------------
+    // Per-widget orientation scope (R6-2): Both / Portrait / Landscape on
+    // the widget itself, replacing the page-level show-in-portrait/
+    // show-in-landscape switches (R6-3).
+    // ------------------------------------------------------------------
+
+    private fun scopeKey(slot: Int): String =
+        if (pageNum == 1) "slot_scope_$slot" else "page${pageNum}_slot_scope_$slot"
+
+    /** "both" (default) / "p" / "l". */
+    fun widgetScope(slot: Int): String =
+        widgetPrefs().getString(scopeKey(slot), "both") ?: "both"
+
+    fun setWidgetScope(slot: Int, scope: String) {
+        widgetPrefs().edit().putString(scopeKey(slot), scope).apply()
+        applyScopeAlphas()
+    }
+
+    private fun scopeAllows(slot: Int, isLandscape: Boolean): Boolean =
+        when (widgetScope(slot)) {
+            "p" -> !isLandscape
+            "l" -> isLandscape
+            else -> true
+        }
+
+    /**
+     * Out-of-scope widgets stay visible but dimmed while designing (so a
+     * widget can never silently disappear from the editor) and are fully
+     * hidden in the screensaver.
+     */
+    private fun applyScopeAlphas() {
         for (i in 0 until slotCount) {
-            val base = bindingBase(i)
-            val provider = wp.getString("${base}${s}_provider", null)
-            val id = wp.getInt("${base}${s}_id", -1)
-            if (provider == null || id == -1) {
-                we.remove("${base}_provider").remove("${base}_id")
-                    .remove("${base}${other}_provider").remove("${base}${other}_id")
-            } else {
-                we.putString("${base}_provider", provider).putInt("${base}_id", id)
-                    .putString("${base}${other}_provider", provider).putInt("${base}${other}_id", id)
+            val view = hostViews[i] ?: continue
+            view.alpha = when {
+                scopeAllows(i, currentIsLandscape) -> 1f
+                editingSurface -> 0.35f
+                else -> 0f
             }
         }
-        we.apply()
-        Log.d(TAG, "applyToBoth: page=$pageNum from suffix=$s")
+    }
+
+    /**
+     * True when [pageNum] has at least one widget whose scope allows this
+     * orientation — the screensaver uses it to decide whether the page would
+     * render anything at all (so it never opens on a blank page).
+     */
+    fun pageHasWidget(context: Context, pageNum: Int, isLandscape: Boolean): Boolean {
+        val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        for (i in 0 until 3) {
+            val base = if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$i" else "page${pageNum}_slot$i"
+            if (p.getString("${base}_provider", null) == null) continue
+            val scope = p.getString(
+                if (pageNum == 1) "slot_scope_$i" else "page${pageNum}_slot_scope_$i",
+                "both",
+            ) ?: "both"
+            val allowed = when (scope) {
+                "p" -> !isLandscape
+                "l" -> isLandscape
+                else -> true
+            }
+            if (allowed) return true
+        }
+        return false
     }
 
     // Themed context for RemoteViews inflation (set by init)
@@ -193,6 +245,7 @@ class WidgetHostManager private constructor(
         this.viewContext = widgetRail.context.applicationContext
         this.currentIsLandscape = isLandscape
         this.pageNum = pageNum
+        if (editingSurface) editorIsLandscape = isLandscape
         loadPersistedState()
         seedSplitKeys()
         createSlotViews()
@@ -430,6 +483,7 @@ class WidgetHostManager private constructor(
             container.addView(it)
         }
         hostViews[slotIndex] = hostView
+        applyScopeAlphas()
         Log.d(TAG, "setHostView slot=$slotIndex view=${hostView != null}")
 
         // The canvas re-derives every slot's rect from prefs.
@@ -545,24 +599,14 @@ class WidgetHostManager private constructor(
     // on top through slotScale/slotScaleY).
 
     /** Whether widgets are allowed in the current orientation. */
-    private fun isOrientationAllowed(): Boolean {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val key = if (currentIsLandscape) "widget_show_landscape" else "widget_show_portrait"
-        val allowed = prefs.getBoolean(key, true)
-        Log.d(TAG, "isOrientationAllowed: key=$key value=$allowed landscape=$currentIsLandscape")
-        return allowed
-    }
-
     private fun showRail() {
-        if (!editingSurface && !isOrientationAllowed()) {
-            Log.d(TAG, "showRail: GONE (orientation not allowed)")
-            widgetRail?.visibility = View.GONE
-            return
-        }
+        // The rail is always visible now: per-widget scope decides which
+        // widgets render in each orientation (R6-2 / R6-3), so a global
+        // toggle can no longer blank the whole page.
         Log.d(
             TAG,
             "showRail: VISIBLE rail=$widgetRail enabled=$isEnabled" +
-                if (editingSurface) " (editing surface, orientation gate skipped)" else "",
+                if (editingSurface) " (editing surface)" else "",
         )
         widgetRail?.visibility = View.VISIBLE
         for (i in 0 until slotCount) {

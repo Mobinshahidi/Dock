@@ -11,7 +11,7 @@ import com.mobinshahidi.dock.widget.WidgetHostManager
 class WidgetsPage(
     context: Context,
     private val isLandscape: Boolean,
-    private val pageNum: Int = 1,
+    val pageNum: Int = 1,
 ) : DreamPage {
 
     override val view: View = LayoutInflater.from(context).inflate(R.layout.page_widgets, null)
