@@ -347,7 +347,8 @@ class DockDreamService : DreamService() {
         val landscape = currentPhysicalOrientation() == Configuration.ORIENTATION_LANDSCAPE
         // Per-widget scope decides now (R6-2 / R6-3): the page counts only if
         // at least one of its widgets is allowed in this orientation.
-        val allowed = WidgetHostManager.pageHasWidget(this, page.pageNum, landscape)
+        val allowed = WidgetHostManager.getInstance(this)
+            .pageHasWidget(this, page.pageNum, landscape)
         if (!allowed) {
             Log.d(TAG, "landing: no widget in scope for this orientation, falling back")
         }

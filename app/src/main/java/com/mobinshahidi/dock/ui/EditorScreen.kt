@@ -68,11 +68,9 @@ fun EditorScreen(nav: NavHostController) {
     }
     // Which orientation the surface designs (R6-1): starts on the device's own
     // orientation, the toolbar chips override it and keep it until changed.
-    var surfaceLandscape by remember(resumeTick) {
-        mutableStateOf(
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
-        )
-    }
+    val deviceLandscape =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var surfaceLandscape by remember(resumeTick) { mutableStateOf(deviceLandscape) }
     var selectedSlot by remember { mutableStateOf(-1) }
     var refreshTick by remember { mutableStateOf(0) }
     var snackbar by remember { mutableStateOf<String?>(null) }
