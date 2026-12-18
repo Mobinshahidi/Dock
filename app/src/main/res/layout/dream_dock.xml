@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- keepScreenOn is what holds the screen on while dreaming. -->
-<com.mobinshahidi.dock.dream.DreamRootLayout
+<com.dock.dream.DreamRootLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/dream_root"
     android:layout_width="match_parent"
@@ -26,4 +26,4 @@
         android:alpha="0.5"
         android:visibility="gone" />
 
-</com.mobinshahidi.dock.dream.DreamRootLayout>
+</com.dock.dream.DreamRootLayout>

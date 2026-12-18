@@ -1,0 +1,190 @@
+package com.dock.ui
+
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.dock.dream.AnimatedClockView
+
+/**
+ * One clock renderer for every surface (R6-7).
+ *
+ * The dream, the Clock screen's sticky preview, the Home hero and the style
+ * samples all run the very same [AnimatedClockView] configured by the very
+ * same [ClockFaceConfig.apply] from the very same prefs, so they cannot drift
+ * apart any more — which is also what makes a style tap update the preview
+ * immediately (R6-5): the preview is the real renderer, reconfigured on every
+ * recomposition.
+ */
+object ClockFaceConfig {
+
+    /** Parses `#rrggbb` / `#aarrggbb`, or null when unusable. */
+    fun colorOrNull(hex: String?): Int? {
+        if (hex.isNullOrBlank()) return null
+        return try {
+            Color.parseColor(hex.trim())
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** The hex the selected style falls back to (`clock_color_*` → `clock_color`). */
+    fun styleColorHex(prefs: SharedPreferences, styleOverride: String? = null): String {
+        val style = styleOverride ?: (prefs.getString("clock_style", "default") ?: "default")
+        val styleColorKey = when (style) {
+            "bubble" -> "clock_color_bubble"
+            "neon" -> "clock_color_neon"
+            "gradient" -> "clock_color_gradient"
+            "mono" -> "clock_color_mono"
+            "outline" -> "clock_color_outline"
+            else -> "clock_color_normal"
+        }
+        return prefs.getString(styleColorKey, null)
+            ?: prefs.getString("clock_color", "#c3c2b7")
+            ?: "#c3c2b7"
+    }
+
+    /**
+     * Applies every clock-rendering pref to [view].
+     *
+     * @param baseSizePx the surface's own 100% size (the dream uses the
+     *   `clock_text_size` dimen, the previews a smaller one) — everything
+     *   else is identical across surfaces on purpose.
+     * @param styleOverride forces a style instead of reading `clock_style`,
+     *   for the style samples that have to show every style at once.
+     */
+    fun apply(
+        view: AnimatedClockView,
+        prefs: SharedPreferences,
+        baseSizePx: Float,
+        dimmed: Boolean = false,
+        styleOverride: String? = null,
+    ) {
+        val clockPercent = prefs.getInt("clock_font_size", 100)
+        view.clockSize = baseSizePx * clockPercent / 100f
+
+        // Digit spacing (percent of the clock size) and weight.
+        val spacingPct = prefs.getInt("clock_digit_spacing", 0)
+        view.digitSpacingPx = view.clockSize * spacingPct / 100f
+        view.digitWeight = prefs.getString("clock_digit_weight", "normal") ?: "normal"
+
+        view.clockTypeface = when (prefs.getString("clock_font", "default")) {
+            "serif" -> Typeface.SERIF
+            "monospace" -> Typeface.MONOSPACE
+            "sans-serif-light" -> Typeface.create("sans-serif-light", Typeface.NORMAL)
+            "sans-serif-thin" -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            "custom" -> prefs.getString("clock_font_file", null)?.let { path ->
+                try {
+                    Typeface.createFromFile(path)
+                } catch (e: Exception) {
+                    Typeface.DEFAULT
+                }
+            } ?: Typeface.DEFAULT
+            else -> Typeface.DEFAULT
+        }
+
+        view.animEnabled = prefs.getBoolean("transition_animation", true) &&
+            !prefs.getBoolean("battery_saver_preset", true)
+        view.is24Hour = prefs.getBoolean("clock_24h", true)
+        view.dimmed = dimmed || prefs.getBoolean("oled_mode", false)
+
+        val style = styleOverride ?: (prefs.getString("clock_style", "default") ?: "default")
+        view.clockStyle = when (style) {
+            "bubble" -> AnimatedClockView.ClockStyle.BUBBLE
+            "neon" -> AnimatedClockView.ClockStyle.NEON
+            "mono" -> AnimatedClockView.ClockStyle.MONO
+            "gradient" -> AnimatedClockView.ClockStyle.GRADIENT
+            "outline" -> AnimatedClockView.ClockStyle.OUTLINE
+            else -> AnimatedClockView.ClockStyle.DEFAULT
+        }
+
+        // Per-style colour, falling back to the universal one.
+        colorOrNull(styleColorHex(prefs, style))?.let { view.clockColor = it }
+
+        // Per-digit colour layer (the same keys the settings preview writes).
+        val digitMode = prefs.getString("clock_digit_color_mode", "per_digit") ?: "per_digit"
+        val digitMap = parseDigitColors(prefs.getString("clock_digit_colors", null))
+        val perDigit = if (digitMode == "per_digit") {
+            DIGIT_ELS.mapNotNull { el -> colorOrNull(digitMap[el.id]) }
+                .takeIf { it.size == DIGIT_ELS.size }
+        } else {
+            null
+        }
+        view.digitColors = perDigit?.toIntArray()
+        // The bubble style draws its own per-glyph path; feed it the same values.
+        view.bubbleDigitColors = perDigit?.toIntArray()
+
+        if (digitMode == "uniform") {
+            colorOrNull(prefs.getString("clock_color_uniform", null))?.let { view.clockColor = it }
+        }
+
+        // Per-digit shape (width x height %).
+        val shapeMode = prefs.getString("digit_size_mode", "per_digit") ?: "per_digit"
+        val uniformShape = prefs.getInt("digit_shape_uniform", 100)
+        val shapeMap = parseShapeMap(prefs)
+        view.digitShapes = FloatArray(DIGIT_ELS.size * 2).also { arr ->
+            DIGIT_ELS.forEachIndexed { i, el ->
+                val (w, h) = if (shapeMode == "per_digit") {
+                    shapeMap[el.id] ?: (100 to 100)
+                } else {
+                    uniformShape to uniformShape
+                }
+                arr[i * 2] = w / 100f
+                arr[i * 2 + 1] = h / 100f
+            }
+        }
+
+        // Gradient style colours — comma-separated hex list of 2+ colours.
+        prefs.getString("clock_color_gradient", null)?.let { raw ->
+            try {
+                val parts = raw.split(",").map { Color.parseColor(it.trim()) }
+                view.gradientColors = if (parts.size >= 2) parts.toIntArray() else null
+            } catch (e: Exception) {
+                view.gradientColors = null
+            }
+        }
+    }
+}
+
+/**
+ * The clock face as a Compose element: a real [AnimatedClockView] running the
+ * shared [ClockFaceConfig]. Used by the Clock preview, the Home hero and the
+ * style samples so all of them match the screensaver.
+ */
+@Composable
+fun ClockFace(
+    prefs: SharedPreferences,
+    modifier: Modifier = Modifier,
+    sizeSp: Float = 44f,
+    dimmed: Boolean = false,
+    styleOverride: String? = null,
+) {
+    val context = LocalContext.current
+    val baseSizePx = with(LocalDensity.current) { sizeSp.sp.toPx() }
+    var clockView: AnimatedClockView? = null
+
+    AndroidView(
+        factory = { ctx ->
+            AnimatedClockView(ctx, null).also {
+                clockView = it
+                it.start()
+            }
+        },
+        update = { view ->
+            ClockFaceConfig.apply(view, prefs, baseSizePx, dimmed, styleOverride)
+            view.invalidate()
+        },
+        modifier = modifier,
+    )
+
+    DisposableEffect(Unit) {
+        onDispose { clockView?.stop() }
+    }
+}

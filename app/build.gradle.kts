@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.mobinshahidi.dock"
+    namespace = "com.dock"
     compileSdk = 34
 
     defaultConfig {
