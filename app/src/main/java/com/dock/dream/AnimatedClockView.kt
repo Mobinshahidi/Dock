@@ -837,7 +837,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         }
         if (n == 0) return
 
-        var base = min(width / 4.6f, height * 0.55f)
+        var base = minOf(width / 4.6f, height * 0.55f)
         var sumW = 0f
         for (i in 0 until n) {
             val look = bfLooks[bfSlots[i]]
