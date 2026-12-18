@@ -172,7 +172,7 @@ fun ClockFace(
 
     AndroidView(
         factory = { ctx ->
-            AnimatedClockView(ctx).also {
+            AnimatedClockView(ctx, null).also {
                 clockView = it
                 it.start()
             }
