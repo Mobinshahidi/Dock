@@ -885,7 +885,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val bottom = cyg + halfH
             val r = minOf((bottom - top) / 2f, (right - left) / 2f)
             bubbleBgPaint.color = color
-            bubbleBgPaint.alpha = 46
+            // Low alpha on purpose: the pills overlap between glyphs, so a
+            // stronger alpha would stack up and wash out the counters the
+            // bubble style has to keep open (R5-1).
+            bubbleBgPaint.alpha = 30
             canvas.drawRoundRect(left, top, right, bottom, r, r, bubbleBgPaint)
             cursor += advance + sp
         }
