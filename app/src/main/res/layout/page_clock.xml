@@ -24,16 +24,41 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
 
-        <TextClock
-            android:id="@+id/date_display"
+        <!-- Date and battery on one line (R9-2): the percentage with its icon
+             sits beside the date, in the date's own colour. -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontWeight="300"
-            android:textColor="@color/text_primary"
-            android:textSize="@dimen/date_text_size"
-            android:alpha="0.6"
-            android:format12Hour="EEE · MMM d"
-            android:format24Hour="EEE · MMM d" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextClock
+                android:id="@+id/date_display"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontWeight="300"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/date_text_size"
+                android:alpha="0.6"
+                android:format12Hour="EEE · MMM d"
+                android:format24Hour="EEE · MMM d" />
+
+            <com.dock.dream.BatteryIconView
+                android:id="@+id/battery_icon"
+                android:layout_width="20dp"
+                android:layout_height="12dp"
+                android:layout_marginStart="10dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/battery_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:textSize="12sp"
+                android:alpha="0.6"
+                android:visibility="gone" />
+        </LinearLayout>
 
     </LinearLayout>
 

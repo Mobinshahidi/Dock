@@ -6,12 +6,27 @@ import android.graphics.Typeface
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dock.dream.AnimatedClockView
+
+/**
+ * Bumped whenever a clock preference changes, so every live [ClockFace]
+ * re-applies its config.
+ *
+ * SharedPreferences is not Compose state: a slider that only wrote the pref on
+ * release left the preview rendering the previous value, because nothing
+ * recomposed and `AndroidView.update` never ran (R9-3). The listener below
+ * turns any pref write into a state change every clock face reads.
+ */
+object ClockFaceRevision {
+    val value = mutableStateOf(0)
+}
 
 /**
  * One clock renderer for every surface (R6-7).
@@ -170,6 +185,19 @@ fun ClockFace(
     val baseSizePx = with(LocalDensity.current) { sizeSp.sp.toPx() }
     var clockView: AnimatedClockView? = null
 
+    // Read the revision so this composable recomposes on any clock pref write,
+    // and re-apply below — that is what makes every control real time (R9-3).
+    val revision = ClockFaceRevision.value
+    val prefListener = remember(prefs) {
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            ClockFaceRevision.value++
+        }
+    }
+    DisposableEffect(prefs) {
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+    }
+
     AndroidView(
         factory = { ctx ->
             AnimatedClockView(ctx, null).also {
@@ -178,6 +206,10 @@ fun ClockFace(
             }
         },
         update = { view ->
+            // `revision` is read here on purpose: it makes this lambda a new
+            // instance whenever a pref changed, so the node is not skipped.
+            @Suppress("UNUSED_VARIABLE")
+            val applied = revision
             ClockFaceConfig.apply(view, prefs, baseSizePx, dimmed, styleOverride)
             view.invalidate()
         },

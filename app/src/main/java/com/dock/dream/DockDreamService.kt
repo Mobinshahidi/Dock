@@ -69,8 +69,11 @@ class DockDreamService : DreamService() {
     private var clockPageIndex = -1
     private var dreaming = false
 
-    // Battery overlay (lives on the root, above the pager, so it does not move with swipes)
-    private lateinit var batteryStatus: TextView
+    // Battery readout: lives in the clock page's date row now (R9-2), so it is
+    // looked up on demand — absent whenever the Clock page is not in the
+    // sequence, which is why every use below is null-safe.
+    private val batteryStatus: TextView? get() = findViewById(R.id.battery_status)
+    private val batteryIcon: BatteryIconView? get() = findViewById(R.id.battery_icon)
 
     // Clock views — live on the Clock page
     private lateinit var clockContainer: LinearLayout
@@ -256,7 +259,8 @@ class DockDreamService : DreamService() {
         root = findViewById(R.id.dream_root)
         val pager = findViewById<ViewPager2>(R.id.dream_pager)
         this.pager = pager
-        batteryStatus = findViewById(R.id.battery_status)
+        // battery_status / battery_icon are found on demand: they belong to the
+        // Clock page, which is inflated below.
 
         val isLandscape = actualOrientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -418,9 +422,13 @@ class DockDreamService : DreamService() {
                 dateDisplay.translationX = dx
                 dateDisplay.translationY = dy
             }
-            if (::batteryStatus.isInitialized) {
-                batteryStatus.translationX = dx
-                batteryStatus.translationY = dy
+            batteryStatus?.let {
+                it.translationX = dx
+                it.translationY = dy
+            }
+            batteryIcon?.let {
+                it.translationX = dx
+                it.translationY = dy
             }
         }
 
@@ -450,7 +458,11 @@ class DockDreamService : DreamService() {
         try { dateDisplay.setTextColor(Color.parseColor(dateHex)) } catch (e: Exception) {}
 
         val batteryHex = prefs.getString(getString(R.string.pref_key_battery_color), null) ?: colorHex
-        try { batteryStatus.setTextColor(Color.parseColor(batteryHex)) } catch (e: Exception) {}
+        try {
+            val c = Color.parseColor(batteryHex)
+            batteryStatus?.setTextColor(c)
+            batteryIcon?.iconColor = c
+        } catch (e: Exception) {}
 
         // Per-digit colours, shape, weight, spacing, style and gradient all
         // come from ClockFaceConfig now — the dream no longer configures the
@@ -493,11 +505,13 @@ class DockDreamService : DreamService() {
             dateDisplay.visibility = if (showDate) View.VISIBLE else View.GONE
         }
 
-        // Battery visibility
-        batteryStatus.visibility = if (batteryEnabled) View.VISIBLE else View.GONE
+        // Battery visibility (icon + percentage travel together on the date row)
+        val batteryVisible = if (batteryEnabled) View.VISIBLE else View.GONE
+        batteryStatus?.visibility = batteryVisible
+        batteryIcon?.visibility = batteryVisible
         if (batteryEnabled) {
             val batteryPct = prefs.getInt(getString(R.string.pref_key_battery_font_size), 100)
-            batteryStatus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
+            batteryStatus?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
                 12f * batteryPct / 100f)
         }
 
@@ -524,7 +538,11 @@ class DockDreamService : DreamService() {
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
                 if (pct >= 0) {
-                    batteryStatus.text = "$pct%"
+                    batteryStatus?.text = "$pct%"
+                    batteryIcon?.level = pct
+                    batteryIcon?.charging =
+                        intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+                            BatteryManager.BATTERY_STATUS_CHARGING
                 }
             }
         }

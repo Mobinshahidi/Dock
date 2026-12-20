@@ -202,10 +202,13 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     /** Paint for the BUBBLE style's colon dots. */
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** Paint for the BUBBLE glyphs: flat fill with a tiny fused stroke.
-     *  Colour is applied per glyph from the app's own colour settings. */
+    /**
+     * Paint for the BUBBLE glyphs: flat fill only (R9-1 — no stroke, no
+     * outline, no shadow anywhere on a digit).
+     *  Colour is applied per glyph from the app's own colour settings.
+     */
     private val digitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL_AND_STROKE
+        style = Paint.Style.FILL
         strokeJoin = Paint.Join.ROUND
     }
 
@@ -700,13 +703,21 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val slot = bfSlots[i]
             val color = if (perDigit && cols != null) cols[slot] else clockColor
             val look = bfLooks[slot]
-            drawBubbleGlyph(canvas, bfChars[i].toString(), look, color, x + bfWidths[i] / 2f, cy, base, alpha)
+            // R9-6: every glyph gets its own spring phase, the same way the
+            // per-digit path does — without this the bubble run stayed glued
+            // to the canvas while only the date wobbled.
+            val (sdx, sdy) = shakeOffset(phaseFor(slot), clockSize * 0.06f)
+            drawBubbleGlyph(
+                canvas, bfChars[i].toString(), look, color,
+                x + bfWidths[i] / 2f + sdx, cy + sdy, base, alpha,
+            )
             x += bfWidths[i] + gap
             if (i + 1 == hourDigits) {
+                val (cdx, cdy) = shakeOffset(phaseFor(2), clockSize * 0.06f)
                 dotPaint.color = if (perDigit && cols != null) cols[2] else clockColor
                 dotPaint.alpha = alpha
-                canvas.drawCircle(x + colonW / 2f, cy - base * 0.18f, base * 0.065f, dotPaint)
-                canvas.drawCircle(x + colonW / 2f, cy + base * 0.18f, base * 0.065f, dotPaint)
+                canvas.drawCircle(x + colonW / 2f + cdx, cy - base * 0.18f + cdy, base * 0.065f, dotPaint)
+                canvas.drawCircle(x + colonW / 2f + cdx, cy + base * 0.18f + cdy, base * 0.065f, dotPaint)
                 x += colonW + gap
             }
         }
@@ -719,7 +730,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     ) {
         digitPaint.typeface = BubbleFaces.faces[look.face]
         digitPaint.textSize = base * look.size
-        digitPaint.strokeWidth = base * look.size * 0.015f
+        digitPaint.strokeWidth = 0f
         digitPaint.color = color
         digitPaint.alpha = alpha
         digitPaint.getTextBounds(ch, 0, 1, tb)

@@ -14,16 +14,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Sits above the pager so it does not move with swipes -->
-    <TextView
-        android:id="@+id/battery_status"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="20dp"
-        android:textSize="12sp"
-        android:alpha="0.5"
-        android:visibility="gone" />
+    <!-- The battery readout moved into the Clock page's date row (R9-2): it
+         sits next to the date instead of in the top-right corner, and it is
+         gone when the Clock page is not in the sequence. -->
 
 </com.dock.dream.DreamRootLayout>

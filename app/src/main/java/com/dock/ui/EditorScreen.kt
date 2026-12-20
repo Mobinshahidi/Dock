@@ -231,14 +231,9 @@ fun EditorScreen(nav: NavHostController) {
                     Modifier.fillMaxSize()
                 },
             )
-            Text(
-                "Drag to move · handles to resize · tap + to add",
-                style = MaterialTheme.typography.labelMedium,
-                color = Dock.Mid,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-            )
+            // Helper line removed (R9-4): the toolbar, the page chips and the
+            // "Designing <orientation> layout" bar already say what this screen
+            // is, and a permanent hint under the canvas was just noise.
         }
 
         // ---- Selected widget's orientation scope, read-only (R7-5: the

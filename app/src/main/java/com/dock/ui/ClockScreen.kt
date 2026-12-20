@@ -338,7 +338,14 @@ fun ClockScreen(nav: NavController) {
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             if (showDate) {
-                                Text(dateText, style = DockType.bodySm, color = dateColor)
+                                Text(
+                                    dateText,
+                                    style = DockType.bodySm,
+                                    color = dateColor,
+                                    // Sized from the live Date size control so
+                                    // the preview follows the slider (R9-3).
+                                    fontSize = (DockType.bodySm.fontSize.value * dateSize / 100f).sp,
+                                )
                             }
                             if (showBattery && batteryPct >= 0) {
                                 Row(
@@ -487,7 +494,15 @@ fun ClockScreen(nav: NavController) {
                         SliderRow(
                             title = "Clock size",
                             value = clockSize,
-                            onChange = { clockSize = it },
+                            // Written on every step, not just on release: the
+                            // preview listens for pref changes and re-applies
+                            // live (R9-3).
+                            onChange = {
+                                clockSize = it
+                                prefs.edit()
+                                    .putInt(getString(com.dock.R.string.pref_key_clock_font_size), it)
+                                    .apply()
+                            },
                             onCommit = {
                                 prefs.edit()
                                     .putInt(getString(com.dock.R.string.pref_key_clock_font_size), clockSize)
@@ -499,7 +514,12 @@ fun ClockScreen(nav: NavController) {
                         SliderRow(
                             title = "Date size",
                             value = dateSize,
-                            onChange = { dateSize = it },
+                            onChange = {
+                                dateSize = it
+                                prefs.edit()
+                                    .putInt(getString(com.dock.R.string.pref_key_date_font_size), it)
+                                    .apply()
+                            },
                             onCommit = {
                                 prefs.edit()
                                     .putInt(getString(com.dock.R.string.pref_key_date_font_size), dateSize)
@@ -511,7 +531,10 @@ fun ClockScreen(nav: NavController) {
                         SliderRow(
                             title = "Digit spacing",
                             value = digitSpacing,
-                            onChange = { digitSpacing = it },
+                            onChange = {
+                                digitSpacing = it
+                                prefs.edit().putInt("clock_digit_spacing", it).apply()
+                            },
                             onCommit = {
                                 prefs.edit().putInt("clock_digit_spacing", digitSpacing).apply()
                             },
