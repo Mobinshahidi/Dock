@@ -32,10 +32,18 @@ import kotlin.math.roundToInt
  * Gestures (on the canvas, so the slot lock guard keeps blocking widget
  * taps while locked):
  *  - tap a widget → select: outline + 8 handles (4 corners, 4 edge midpoints)
+ *  - tap the widget that is ALREADY selected → the tap goes to the widget
+ *    itself, so its own controls (play, check, open) work; a finger that
+ *    moves instead of tapping is taken back as a drag
  *  - drag the body → move freely anywhere, snapping to screen
- *    center/margins and sibling edges with guide lines + haptic tick
+ *    center/margins and sibling edges with guide lines + haptic tick; a drop
+ *    on top of a sibling pushes the widget clear instead of leaving one
+ *    widget behind another
  *  - drag any handle → free resize: width and height independently,
- *    anchored on the opposite edges, min 60dp, clamped inside the canvas
+ *    anchored on the opposite edges, min 60dp, clamped inside the canvas and
+ *    stopped by a sibling it would otherwise grow over
+ *  - the selected/dragged widget is drawn above the others (elevation; child
+ *    order is the slot order, so it cannot be reordered)
  *  - "+" (top-left) → add widget (editor: picker flow; dream: wake the
  *    screensaver and land in the editor)
  *  - tap empty space → deselect (editor) / exit arrange mode (dream)
@@ -65,9 +73,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     var onSelectionChanged: ((Int) -> Unit)? = null
 
     private fun select(slot: Int) {
-        if (selectedSlot == slot) return
+        val changed = selectedSlot != slot
         selectedSlot = slot
-        onSelectionChanged?.invoke(slot)
+        // Selection is also z-order: whatever you picked is drawn on top.
+        raise(slot)
+        if (changed) onSelectionChanged?.invoke(slot)
     }
 
     // Move state
@@ -82,6 +92,14 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var pendingRemove = false
     private var snapVGuide = Float.NaN
     private var snapHGuide = Float.NaN
+
+    /**
+     * True while the current gesture started on the already-selected widget
+     * and is therefore the widget's, not the canvas's. Without this the editor
+     * intercepted every event on ACTION_DOWN, so a widget never saw a single
+     * tap and controls like a play button could not be reached at all.
+     */
+    private var passThroughGesture = false
 
     // Resize state (which edges are live + the working rect)
     private var resizeSlot = -1
@@ -181,12 +199,21 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun slotChild(i: Int): View? = if (i in 0 until childCount) getChildAt(i) else null
 
     private fun slotAt(x: Float, y: Float): Int {
+        var best = -1
+        var bestZ = Float.NEGATIVE_INFINITY
         for (i in 0 until childCount) {
             val c = getChildAt(i) ?: continue
             if (c.visibility == View.GONE) continue
-            if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) return i
+            if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) {
+                // Children are drawn in Z order, so hit-test the same way:
+                // whatever is on top wins, not the lowest slot index.
+                if (c.elevation > bestZ || (c.elevation == bestZ && i > best)) {
+                    best = i
+                    bestZ = c.elevation
+                }
+            }
         }
-        return -1
+        return best
     }
 
     private data class Handle(val l: Boolean, val r: Boolean, val t: Boolean, val b: Boolean)
@@ -306,6 +333,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 child.layoutParams = lp
             }
         }
+        // A layout is also the moment an old overlap gets corrected: two
+        // widgets sitting on top of each other are separated here. Posted,
+        // because the children's bounds only exist after the layout pass this
+        // call just requested — reading them now would read the old positions.
+        post { resolveAllOverlaps() }
         invalidate()
     }
 
@@ -328,13 +360,117 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun persist(slot: Int) {
         val child = slotChild(slot) ?: return
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
+        // Clamp on the way out too: nothing unclamped can ever reach prefs, so
+        // a rect restored later can never put a widget outside the canvas.
+        val maxW = canvasW().coerceAtLeast(1)
+        val maxH = canvasH().coerceAtLeast(1)
+        val w = lp.width.coerceIn(0, maxW)
+        val h = lp.height.coerceIn(0, maxH)
+        val l = lp.leftMargin.coerceIn(0, (maxW - w).coerceAtLeast(0))
+        val t = lp.topMargin.coerceIn(0, (maxH - h).coerceAtLeast(0))
         manager.persistSlotRect(
             slot,
-            lp.leftMargin / canvasWf(),
-            lp.topMargin / canvasHf(),
-            lp.width / canvasWf(),
-            lp.height / canvasHf(),
+            l / canvasWf(),
+            t / canvasHf(),
+            w / canvasWf(),
+            h / canvasHf(),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // Overlap: widgets may never sit on top of each other
+    // ------------------------------------------------------------------
+
+    /** Visible, bound child's rect in canvas pixels, or null. */
+    private fun childRect(i: Int): RectF? {
+        val c = slotChild(i) ?: return null
+        if (c.visibility == View.GONE || !manager.isSlotBound(i)) return null
+        return RectF(c.left.toFloat(), c.top.toFloat(), c.right.toFloat(), c.bottom.toFloat())
+    }
+
+    private fun intersects(a: RectF, b: RectF): Boolean =
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+    /** Every bound slot that [rect] would sit on top of. */
+    private fun overlappingSlots(rect: RectF, exclude: Int): List<Int> =
+        (0 until childCount).filter { i ->
+            i != exclude && childRect(i)?.let { intersects(rect, it) } == true
+        }
+
+    /**
+     * Push [slot] out of every sibling it overlaps, smallest move first, and
+     * only along moves that stay inside the canvas. Called when a drag is
+     * dropped and when the layout is applied, so an overlap can neither be
+     * created nor be left behind by an older layout.
+     *
+     * Returns true when anything moved (and persists the new position).
+     */
+    private fun pushApart(slot: Int): Boolean {
+        val child = slotChild(slot) ?: return false
+        val me = childRect(slot) ?: return false
+        var moved = false
+        var guard = 0
+        while (guard++ < 12) {
+            val hit = overlappingSlots(me, slot).firstOrNull() ?: break
+            val other = childRect(hit) ?: break
+            // Full pushes that clear this sibling on one axis, cheapest first.
+            val pushes = listOf(
+                (other.right - me.left) to 0f,
+                (other.left - me.right) to 0f,
+                0f to (other.bottom - me.top),
+                0f to (other.top - me.bottom),
+            )
+            val chosen = pushes
+                .filter { (dx, dy) ->
+                    val nl = me.left + dx
+                    val nt = me.top + dy
+                    nl >= 0f && nt >= 0f &&
+                        nl + me.width() <= canvasWf() &&
+                        nt + me.height() <= canvasHf()
+                }
+                .minByOrNull { (dx, dy) -> abs(dx) + abs(dy) } ?: break
+            me.offset(chosen.first, chosen.second)
+            moved = true
+        }
+        if (!moved) return false
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return false
+        lp.leftMargin = me.left.roundToInt()
+        lp.topMargin = me.top.roundToInt()
+        child.layoutParams = lp
+        persist(slot)
+        return true
+    }
+
+    /**
+     * One pass over every bound slot: separate anything that is overlapping.
+     * Runs after a layout so a widget that was dropped on top of another
+     * (or arrived that way from an older build) is pushed apart on its own.
+     */
+    private fun resolveAllOverlaps() {
+        var guard = 0
+        while (guard++ < 6) {
+            val victim = (0 until childCount).firstOrNull { i ->
+                val r = childRect(i) ?: return@firstOrNull false
+                overlappingSlots(r, i).isNotEmpty()
+            } ?: break
+            if (!pushApart(victim)) break
+        }
+        invalidate()
+    }
+
+    /**
+     * Draw order is child order, and child order IS the slot index
+     * ([slotChild]), so reordering children would break slot ↔ view mapping.
+     * Elevation gives the same result without moving anything: the selected
+     * or dragged widget renders above its siblings, and [slotAt] resolves a
+     * hit in favour of whatever is on top.
+     */
+    private fun raise(slot: Int) {
+        for (i in 0 until childCount) {
+            val c = slotChild(i) ?: continue
+            val want = if (i == slot) 12f * density else 0f
+            if (c.elevation != want) c.elevation = want
+        }
     }
 
     // ------------------------------------------------------------------
@@ -466,19 +602,24 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     private fun resizeTo(x: Float, y: Float) {
         val child = slotChild(resizeSlot) ?: return
-        if (edgeR) rectR = x.roundToInt().coerceIn(rectL + minPx, canvasW())
-        if (edgeL) rectL = x.roundToInt().coerceIn(0, rectR - minPx)
-        if (edgeB) rectB = y.roundToInt().coerceIn(rectT + minPx, canvasH())
-        if (edgeT) rectT = y.roundToInt().coerceIn(0, rectB - minPx)
+        if (edgeR) rectR = x.roundToInt().coerceIn(minOf(rectL + minPx, canvasW()), canvasW())
+        if (edgeL) rectL = x.roundToInt().coerceIn(0, maxOf(rectR - minPx, 0))
+        if (edgeB) rectB = y.roundToInt().coerceIn(minOf(rectT + minPx, canvasH()), canvasH())
+        if (edgeT) rectT = y.roundToInt().coerceIn(0, maxOf(rectB - minPx, 0))
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
-        val w = rectR - rectL
-        val h = rectB - rectT
-        if (lp.width != w || lp.height != h || lp.leftMargin != rectL || lp.topMargin != rectT) {
-            lp.width = w
-            lp.height = h
-            lp.leftMargin = rectL
-            lp.topMargin = rectT
-            child.layoutParams = lp
+        // A growing edge stops at a sibling: resizing may not push one widget
+        // over another (the free move is what gets resolved on drop instead).
+        val proposed = RectF(rectL.toFloat(), rectT.toFloat(), rectR.toFloat(), rectB.toFloat())
+        if (overlappingSlots(proposed, resizeSlot).isEmpty()) {
+            val w = rectR - rectL
+            val h = rectB - rectT
+            if (lp.width != w || lp.height != h || lp.leftMargin != rectL || lp.topMargin != rectT) {
+                lp.width = w
+                lp.height = h
+                lp.leftMargin = rectL
+                lp.topMargin = rectT
+                child.layoutParams = lp
+            }
         }
         invalidate()
     }
@@ -496,6 +637,44 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         detector.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                // A tap on the widget that is already selected belongs to that
+                // widget: selection happens on the first tap, the second one
+                // reaches the widget's own controls (play, check, open). The
+                // canvas still takes the gesture back the moment the finger
+                // moves, so dragging keeps working.
+                passThroughGesture = editActive() &&
+                    selectedSlot >= 0 &&
+                    manager.isSlotBound(selectedSlot) &&
+                    childRect(selectedSlot)?.contains(ev.x, ev.y) == true &&
+                    handleAt(selectedSlot, ev.x, ev.y) == null &&
+                    !inPlus(ev.x, ev.y) &&
+                    !inDeleteBadge(ev.x, ev.y)
+                if (passThroughGesture) {
+                    pendingSlot = selectedSlot
+                    return false
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (passThroughGesture) {
+                    if (abs(ev.x - downX) > 8 || abs(ev.y - downY) > 8) {
+                        passThroughGesture = false
+                        return true
+                    }
+                    return false
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val widgetKeepsIt = passThroughGesture
+                passThroughGesture = false
+                if (widgetKeepsIt) return false
+            }
+        }
         return editActive()
     }
 
@@ -548,12 +727,18 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             MotionEvent.ACTION_UP -> {
                 val wasResize = resizeSlot >= 0
                 val wasMove = moveSlot >= 0
+                val movedSlot = moveSlot
                 val tappedSlot = pendingSlot
                 val tappedPlus = pendingPlus
                 val tappedEmpty = pendingEmpty
                 val tappedRemove = pendingRemove
                 if (wasResize) persist(resizeSlot)
-                if (wasMove) persist(moveSlot)
+                // Dropped on top of a sibling: push it clear rather than leave
+                // one widget behind another.
+                if (wasMove) {
+                    persist(movedSlot)
+                    pushApart(movedSlot)
+                }
                 clearGestureState()
 
                 when {
