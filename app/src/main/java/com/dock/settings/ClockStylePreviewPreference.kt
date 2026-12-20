@@ -138,7 +138,6 @@ class ClockStylePreviewPreference @JvmOverloads constructor(
 
         v.clockStyle = when (style) {
             "bubble" -> AnimatedClockView.ClockStyle.BUBBLE
-            "bubblefonts" -> AnimatedClockView.ClockStyle.BUBBLE_FONTS
             "neon" -> AnimatedClockView.ClockStyle.NEON
             "mono" -> AnimatedClockView.ClockStyle.MONO
             "gradient" -> AnimatedClockView.ClockStyle.GRADIENT

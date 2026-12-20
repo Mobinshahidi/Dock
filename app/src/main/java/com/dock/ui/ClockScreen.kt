@@ -70,7 +70,6 @@ internal val STYLES = listOf(
     StyleDef("gradient", "Gradient"),
     StyleDef("mono", "Mono"),
     StyleDef("outline", "Outline"),
-    StyleDef("bubblefonts", "Bubble Fonts"),
 )
 
 /** Per-digit element model shared by the Colors and Shape editors. */

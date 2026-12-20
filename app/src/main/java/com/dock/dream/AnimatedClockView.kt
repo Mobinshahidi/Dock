@@ -43,9 +43,9 @@ object BubbleFaces {
 }
 
 /**
- * One digit slot's look for the BUBBLE FONTS style. The look is stored per
- * SLOT (H1, H2, M1, M2) and re-rolled only when that slot's digit changes,
- * so an unchanged digit never flickers.
+ * One digit slot's look for the BUBBLE style. The look is stored per SLOT
+ * (H1, H2, M1, M2) and re-rolled only when that slot's digit changes, so an
+ * unchanged digit never flickers.
  *
  * Step 1: fixed values (face = slot, neutral geometry) so the style can be
  * reviewed on device; randomisation lands in a later step.
@@ -77,7 +77,7 @@ class DigitLook(val face: Int) {
 class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     enum class ClockStyle {
-        DEFAULT, NEON, MONO, GRADIENT, OUTLINE, BUBBLE, BUBBLE_FONTS
+        DEFAULT, NEON, MONO, GRADIENT, OUTLINE, BUBBLE
     }
 
     var clockStyle: ClockStyle = ClockStyle.DEFAULT
@@ -170,14 +170,13 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
      * the clock never overflows its container (orientation-responsive).
      */
     fun computeFittingTextSize(availableWidth: Int): Float {
-        // BUBBLE FONTS lays its run out at 4.6 * base wide (see onMeasure), so
-        // the fitting size is exact instead of a text-measure approximation.
-        if (clockStyle == ClockStyle.BUBBLE_FONTS) {
+        // BUBBLE lays its run out at 4.6 * base wide (see onMeasure), so the
+        // fitting size is exact instead of a text-measure approximation.
+        if (clockStyle == ClockStyle.BUBBLE) {
             return minOf(clockSize, availableWidth / 4.6f)
         }
         val text = if (displayText.isNotEmpty()) displayText else if (is24Hour) "88:88" else "8:88"
-        // BUBBLE lays digits out wider (dot gap + heavy stroke); reserve margin.
-        val target = if (clockStyle == ClockStyle.BUBBLE) availableWidth * 0.80f else availableWidth.toFloat()
+        val target = availableWidth.toFloat()
         var lo = 8f
         var hi = clockSize
         while (hi - lo > 1f) {
@@ -203,16 +202,11 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     /** Paint for the BUBBLE style's colon dots. */
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** Paint for the BUBBLE FONTS glyphs: flat cream, tiny fused stroke. */
+    /** Paint for the BUBBLE glyphs: flat fill with a tiny fused stroke.
+     *  Colour is applied per glyph from the app's own colour settings. */
     private val digitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL_AND_STROKE
         strokeJoin = Paint.Join.ROUND
-        color = BUBBLE_FONT_INK
-    }
-
-    /** Paint for the BUBBLE FONTS colon dots. */
-    private val bubbleFontColonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = BUBBLE_FONT_INK
     }
 
     private val tb = Rect()
@@ -438,10 +432,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     // ------------------------------------------------------------------
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // BUBBLE FONTS derives its base size from the view's own box:
+        // BUBBLE derives its base size from the view's own box:
         // base = min(width/4.6, height*0.55), so measuring 4.6 * base wide and
         // base / 0.55 tall makes that expression recover exactly this base.
-        if (clockStyle == ClockStyle.BUBBLE_FONTS) {
+        if (clockStyle == ClockStyle.BUBBLE) {
             val base = clockSize
             setMeasuredDimension(
                 resolveSize((4.6f * base).toInt() + paddingLeft + paddingRight, widthMeasureSpec),
@@ -504,7 +498,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         // style collapsed into the same plain fill (R6-6).
         val cols = digitColors
         if (cols != null && cols.size >= 5 && clockStyle != ClockStyle.BUBBLE &&
-            clockStyle != ClockStyle.BUBBLE_FONTS && displayText.length == 5
+            displayText.length == 5
         ) {
             when (clockStyle) {
                 ClockStyle.NEON -> drawNeonGlow(canvas, textY)
@@ -527,8 +521,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             ClockStyle.NEON -> drawNeon(canvas, cx, textY)
             ClockStyle.GRADIENT -> drawGradient(canvas, cx, cy, textY)
             ClockStyle.OUTLINE -> drawOutline(canvas, cx, textY)
-            ClockStyle.BUBBLE -> drawBubble(canvas, cx, cy, textY)
-            ClockStyle.BUBBLE_FONTS -> drawBubbleFonts(canvas)
+            ClockStyle.BUBBLE -> drawBubble(canvas)
         }
     }
 
@@ -627,195 +620,31 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     }
 
     /**
-     * iOS StandBy-inspired style: very heavy, rounded numerals filled with a
-     * vivid horizontal gradient (centered on the chosen clock color), with the
-     * colon drawn as two soft dots. Static at rest; on shake, each element
-     * (HH, mm, both dots) springs independently like bouncing bubbles.
+     * BUBBLE: the wall-clock look. Fat bubbly numerals drawn with one of six
+     * bundled faces per slot, a loose centered row (HH : MM) and a two-dot
+     * colon. The size comes from the view's own box — min(width/4.6,
+     * height*0.55) — rather than text metrics, so every surface renders the
+     * same layout. Colours come from the app's own settings: the per-digit
+     * layer when it is on, otherwise the style/uniform/theme colour. No
+     * background is drawn — the page behind the view stays in charge.
      */
-    private fun drawBubble(canvas: Canvas, cx: Float, cy: Float, textY: Float) {
-        val parts = displayText.split(":")
-        if (parts.size < 2) { drawPlain(canvas, cx, textY); return }
-        val hh = parts[0]
-        val mm = parts[1]
-
-        // Fat rounded glyphs: bold face + a heavy round stroke fused to the fill.
-        paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeJoin = Paint.Join.ROUND
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = clockSize * bubbleStrokeScale()
-        paint.textAlign = Paint.Align.LEFT
-
-        // Per-digit colors override the gradient. Works in both 12h and 24h
-        // format; drawBubblePerDigit() handles the variable-width 12h hour.
-        val digitCols = digitColors ?: bubbleDigitColors
-        if (digitCols != null && digitCols.size >= 5) {
-            drawBubblePerDigit(canvas, cx, cy, textY, hh, mm, digitCols)
-            paint.textAlign = Paint.Align.CENTER
-            paint.strokeWidth = 0f
-            paint.style = Paint.Style.FILL
-            return
-        }
-
-        val hhW = paint.measureText(hh)
-        val mmW = paint.measureText(mm)
-        val dotR = clockSize * 0.085f
-        val gap = dotR * 3.4f
-        val sp = digitSpacingPx
-        // Four inter-element slots (h1| h2| colon| m1| m2).
-        val totalW = hhW + gap + mmW + sp * 4f
-        val startX = cx - totalW / 2f
-
-        val (c1, c2) = bubbleGradientColors()
-        paint.shader = LinearGradient(startX, 0f, startX + totalW, 0f, c1, c2, Shader.TileMode.CLAMP)
-
-        val wHH = shakeOffset(0f, bubbleDigitAmp())
-        drawBubbleRim(canvas, hh, startX + wHH.first, textY + wHH.second, clockColor, 0, sp)
-        drawSpaced(canvas, hh, startX + wHH.first, textY + wHH.second, sp)
-        val wMM = shakeOffset(2.4f, bubbleDigitAmp())
-        val mmX = startX + hhW + sp * 3f + gap + wMM.first
-        drawBubbleRim(canvas, mm, mmX, textY + wMM.second, clockColor, 3, sp)
-        drawSpaced(canvas, mm, mmX, textY + wMM.second, sp)
-        paint.shader = null
-
-        // Colon dots bounce hardest.
-        val dotCx = startX + hhW + sp * 2f + gap / 2f
-        dotPaint.color = bubbleDotColor()
-        val wTop = shakeOffset(1.1f, bubbleDotAmp())
-        val wBot = shakeOffset(3.7f, bubbleDotAmp())
-        canvas.drawCircle(dotCx + wTop.first, cy - dotR * 1.5f + wTop.second, dotR, dotPaint)
-        canvas.drawCircle(dotCx + wBot.first, cy + dotR * 1.5f + wBot.second, dotR, dotPaint)
-
-        paint.style = Paint.Style.FILL
-        paint.strokeWidth = 0f
-        paint.textAlign = Paint.Align.CENTER
-    }
-
-    /**
-     * Draw each character individually in BUBBLE style with per-digit colors.
-     * [hh] may be 1 digit (12h format, hours 1-9) or 2 digits (24h format, or
-     * 12h hours 10-12); the single-digit case uses the "ones" digit color (H2)
-     * since there's no tens digit to color separately.
-     */
-    private fun drawBubblePerDigit(
-        canvas: Canvas, cx: Float, cy: Float, textY: Float,
-        hh: String, mm: String, cols: IntArray
-    ) {
-        val dotR = clockSize * 0.085f
-        val gap = dotR * 3.4f
-        val sp = digitSpacingPx
-        val hhW = paint.measureText(hh)
-        val mmW = paint.measureText(mm)
-        val totalW = hhW + gap + mmW
-        // Every element is pushed one slot further by the spacing control
-        // (h1=0, h2=1, colon=2, m1=3, m2=4), so pull the run back by two
-        // slots to keep it centred.
-        val startX = cx - totalW / 2f - sp * 2f
-
-        if (hh.length >= 2) {
-            // First hour digit
-            val h1 = hh.substring(0, 1)
-            val d1 = shakeOffset(0f, bubbleDigitAmp())
-            paint.color = cols[0]
-            val h1W1 = paint.measureText(h1)
-            val (s0x, s0y) = shapeFor(0)
-            val x1 = startX + d1.first
-            drawBubbleRim(canvas, h1, x1, textY + d1.second, cols[0], 0, 0f)
-            withGlyphScale(canvas, x1, h1W1, textY + d1.second, s0x, s0y) {
-                canvas.drawText(h1, x1, textY + d1.second, paint)
-            }
-
-            // Second hour digit
-            val h2 = hh.substring(1)
-            val h1W = paint.measureText(h1)
-            val d2 = shakeOffset(0.8f, bubbleDigitAmp())
-            paint.color = cols[1]
-            val h2W = paint.measureText(h2)
-            val (s1x, s1y) = shapeFor(1)
-            val x2 = startX + h1W + sp + d2.first
-            drawBubbleRim(canvas, h2, x2, textY + d2.second, cols[1], 1, 0f)
-            withGlyphScale(canvas, x2, h2W, textY + d2.second, s1x, s1y) {
-                canvas.drawText(h2, x2, textY + d2.second, paint)
-            }
-        } else {
-            // Single-digit 12h hour (1-9): draw with the "ones" digit color.
-            val d2 = shakeOffset(0.8f, bubbleDigitAmp())
-            paint.color = cols[1]
-            val hhW1 = paint.measureText(hh)
-            val (s1x, s1y) = shapeFor(1)
-            val xh = startX + sp + d2.first
-            drawBubbleRim(canvas, hh, xh, textY + d2.second, cols[1], 1, 0f)
-            withGlyphScale(canvas, xh, hhW1, textY + d2.second, s1x, s1y) {
-                canvas.drawText(hh, xh, textY + d2.second, paint)
-            }
-        }
-
-        // Colon dots
-        val dotCx = startX + hhW + sp * 2f + gap / 2f
-        dotPaint.color = cols[2]
-        val dTop = shakeOffset(1.1f, bubbleDotAmp())
-        val dBot = shakeOffset(3.7f, bubbleDotAmp())
-        val (s2x, s2y) = shapeFor(2)
-        val scaleDots = s2x != 1f || s2y != 1f
-        if (scaleDots) {
-            canvas.save()
-            canvas.scale(s2x, s2y, dotCx, cy)
-        }
-        canvas.drawCircle(dotCx + dTop.first, cy - dotR * 1.5f + dTop.second, dotR, dotPaint)
-        canvas.drawCircle(dotCx + dBot.first, cy + dotR * 1.5f + dBot.second, dotR, dotPaint)
-        if (scaleDots) canvas.restore()
-
-        // First minute digit
-        val m1 = mm.substring(0, 1)
-        val d3 = shakeOffset(2.4f, bubbleDigitAmp())
-        paint.color = cols[3]
-        val m1W1 = paint.measureText(m1)
-        val (s3x, s3y) = shapeFor(3)
-        val x3 = startX + hhW + sp * 3f + gap + d3.first
-        drawBubbleRim(canvas, m1, x3, textY + d3.second, cols[3], 3, 0f)
-        withGlyphScale(canvas, x3, m1W1, textY + d3.second, s3x, s3y) {
-            canvas.drawText(m1, x3, textY + d3.second, paint)
-        }
-
-        // Second minute digit
-        val m2 = mm.substring(1)
-        val m1W = paint.measureText(m1)
-        val d4 = shakeOffset(3.2f, bubbleDigitAmp())
-        paint.color = cols[4]
-        val m2W = paint.measureText(m2)
-        val (s4x, s4y) = shapeFor(4)
-        val x4 = startX + hhW + sp * 4f + gap + m1W + d4.first
-        drawBubbleRim(canvas, m2, x4, textY + d4.second, cols[4], 4, 0f)
-        withGlyphScale(canvas, x4, m2W, textY + d4.second, s4x, s4y) {
-            canvas.drawText(m2, x4, textY + d4.second, paint)
-        }
-
-        paint.style = Paint.Style.FILL
-        paint.strokeWidth = 0f
-    }
-
-    /**
-     * BUBBLE FONTS: the wall-clock style. Flat cobalt background, cream fat
-     * bubbly numerals (one of six bundled faces per slot), two-dot colon, and
-     * a loose centered row. The size comes from the view's own box rather
-     * than text metrics, so every surface renders the same layout.
-     */
-    private fun drawBubbleFonts(canvas: Canvas) {
-        canvas.drawColor(BUBBLE_FONT_BG)
+    private fun drawBubble(canvas: Canvas) {
         val cy = height / 2f
         // The existing minute-change crossfade, reused: the outgoing time
-        // fades out quadratically while the incoming one fades in.
+        // fades out quadratically while the incoming one fades in (the style
+        // is static by default — see tickRunnable — so this rarely runs).
         if (animEnabled && animFraction < 1f && prevText.isNotEmpty()) {
             val outA = ((1f - animFraction) * (1f - animFraction) * 255f).toInt()
             val inA = (animFraction * 255f).toInt()
-            drawBubbleFontsRun(canvas, prevText, outA, cy)
-            drawBubbleFontsRun(canvas, displayText, inA, cy)
+            drawBubbleRun(canvas, prevText, outA, cy)
+            drawBubbleRun(canvas, displayText, inA, cy)
         } else {
-            drawBubbleFontsRun(canvas, displayText, 255, cy)
+            drawBubbleRun(canvas, displayText, 255, cy)
         }
     }
 
     /** Draws one HH:mm run using the shared, allocation-free buffers. */
-    private fun drawBubbleFontsRun(canvas: Canvas, text: String, alpha: Int, cy: Float) {
+    private fun drawBubbleRun(canvas: Canvas, text: String, alpha: Int, cy: Float) {
         val colonAt = text.indexOf(':')
         if (colonAt < 0) return
         val hourStr = text.substring(0, colonAt)
@@ -836,6 +665,11 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             n++
         }
         if (n == 0) return
+
+        // Colour: the per-digit layer wins when it is on, exactly like every
+        // other style; otherwise the style/uniform/theme colour (clockColor).
+        val cols = digitColors ?: bubbleDigitColors
+        val perDigit = cols != null && cols.size >= 5
 
         var base = minOf(width / 4.6f, height * 0.55f)
         var sumW = 0f
@@ -863,26 +697,30 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
         var x = (width - total) / 2f
         for (i in 0 until n) {
-            val look = bfLooks[bfSlots[i]]
-            drawBubbleFontGlyph(canvas, bfChars[i].toString(), look, x + bfWidths[i] / 2f, cy, base, alpha)
+            val slot = bfSlots[i]
+            val color = if (perDigit && cols != null) cols[slot] else clockColor
+            val look = bfLooks[slot]
+            drawBubbleGlyph(canvas, bfChars[i].toString(), look, color, x + bfWidths[i] / 2f, cy, base, alpha)
             x += bfWidths[i] + gap
             if (i + 1 == hourDigits) {
-                bubbleFontColonPaint.alpha = alpha
-                canvas.drawCircle(x + colonW / 2f, cy - base * 0.18f, base * 0.065f, bubbleFontColonPaint)
-                canvas.drawCircle(x + colonW / 2f, cy + base * 0.18f, base * 0.065f, bubbleFontColonPaint)
+                dotPaint.color = if (perDigit && cols != null) cols[2] else clockColor
+                dotPaint.alpha = alpha
+                canvas.drawCircle(x + colonW / 2f, cy - base * 0.18f, base * 0.065f, dotPaint)
+                canvas.drawCircle(x + colonW / 2f, cy + base * 0.18f, base * 0.065f, dotPaint)
                 x += colonW + gap
             }
         }
     }
 
-    /** Draws one glyph centred on (cx, cy) with its own look and alpha. */
-    private fun drawBubbleFontGlyph(
-        canvas: Canvas, ch: String, look: DigitLook,
+    /** Draws one glyph centred on (cx, cy) with its own look, colour and alpha. */
+    private fun drawBubbleGlyph(
+        canvas: Canvas, ch: String, look: DigitLook, color: Int,
         cx: Float, cy: Float, base: Float, alpha: Int,
     ) {
         digitPaint.typeface = BubbleFaces.faces[look.face]
         digitPaint.textSize = base * look.size
         digitPaint.strokeWidth = base * look.size * 0.015f
+        digitPaint.color = color
         digitPaint.alpha = alpha
         digitPaint.getTextBounds(ch, 0, 1, tb)
         canvas.save()
@@ -892,20 +730,6 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         canvas.skew(look.skew, 0f)
         canvas.drawText(ch, -tb.exactCenterX(), -tb.exactCenterY(), digitPaint)
         canvas.restore()
-    }
-
-    /** Draws [text] left-aligned from [x], adding [sp] px between glyphs. */
-    private fun drawSpaced(canvas: Canvas, text: String, x: Float, y: Float, sp: Float) {
-        if (sp == 0f) {
-            canvas.drawText(text, x, y, paint)
-            return
-        }
-        var cursor = x
-        for (ch in text) {
-            val glyph = ch.toString()
-            canvas.drawText(glyph, cursor, y, paint)
-            cursor += paint.measureText(glyph) + sp
-        }
     }
 
     /**
@@ -1010,75 +834,6 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         canvas.scale(sx, sy, x + advance / 2f, textY + (fm.ascent + fm.descent) / 2f)
         draw()
         canvas.restore()
-    }
-
-    /**
-     * Stroke fused into the fill that makes BUBBLE read as fat rounded
-     * numerals. The budget is tight: the stroke is centred on the glyph
-     * outline, so it eats the counter (the hole in 0/4/6/8/9) exactly as much
-     * as it fattens the stroke, and his custom font (JetBrains Mono, dotted
-     * zero) only has ~36px of counter per side at clockSize 447px. Measured
-     * offline with that TTF at 447px: 0.18 (what he had) and 0.14 leave no
-     * gap at all — a solid disc — while 0.05 leaves ~13px and 0.035 ~20px.
-     * So the stroke only rounds the shape; the weight comes from
-     * Typeface.BOLD, which is what the Digit weight control drives.
-     */
-    private fun bubbleStrokeScale(): Float = when (digitWeight) {
-        "light" -> 0.02f
-        "bold" -> 0.05f
-        else -> 0.035f
-    }
-
-    /** BUBBLE springs harder than every other style (R4-5: "more wobble"). */
-    private fun bubbleDigitAmp(): Float = clockSize * 0.10f
-
-    /** The colon dots bounce hardest of all. */
-    private fun bubbleDotAmp(): Float = clockSize * 0.17f
-
-    /**
-     * Bubble's soft edge (R7-4): a lighter, wider stroke drawn UNDER the
-     * glyph so the numeral reads puffy and round instead of sitting in a
-     * filled box. It grows outward from the outline, so the counter only
-     * loses the inner half of it — which the glyph then covers anyway.
-     */
-    private fun drawBubbleRim(
-        canvas: Canvas,
-        text: String,
-        x: Float,
-        y: Float,
-        color: Int,
-        startIndex: Int,
-        sp: Float,
-    ) {
-        val savedStyle = paint.style
-        val savedStroke = paint.strokeWidth
-        val savedColor = paint.color
-        val savedAlpha = paint.alpha
-        paint.style = Paint.Style.STROKE
-        paint.strokeJoin = Paint.Join.ROUND
-        paint.strokeCap = Paint.Cap.ROUND
-        // Alpha stays 255 on purpose: at a lower alpha the lightened tint
-        // composites down to a dark halo over the black screensaver, which
-        // reads as a shadow instead of the soft edge BUBBLE wants. The stroke
-        // is centred, so half of it reaches into the counter — 6% of the clock
-        // size keeps that inside the range where 0/4/6/8/9 stay open.
-        paint.strokeWidth = clockSize * 0.06f
-        paint.color = lighten(color, 0.35f)
-        paint.alpha = 255
-        var cursor = x
-        for (i in text.indices) {
-            val ch = text[i].toString()
-            val advance = paint.measureText(ch)
-            val (sx, sy) = shapeFor(startIndex + i)
-            withGlyphScale(canvas, cursor, advance, y, sx, sy) {
-                canvas.drawText(ch, cursor, y, paint)
-            }
-            cursor += advance + sp
-        }
-        paint.style = savedStyle
-        paint.strokeWidth = savedStroke
-        paint.color = savedColor
-        paint.alpha = savedAlpha
     }
 
     /** Shape scale for element [i] (0..4), or 1f/1f when unset. */
@@ -1210,33 +965,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         }
     }
 
-    private fun bubbleGradientColors(): Pair<Int, Int> {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(clockColor, hsv)
-        val s = maxOf(hsv[1], 0.72f)
-        val v = if (dimmed) minOf(hsv[2], 0.6f) else maxOf(hsv[2], 0.9f)
-        val h = hsv[0]
-        val c1 = Color.HSVToColor(floatArrayOf((h - 28f + 360f) % 360f, s, v))
-        val c2 = Color.HSVToColor(floatArrayOf((h + 28f) % 360f, s, v))
-        return Pair(c1, c2)
-    }
-
-    private fun bubbleDotColor(): Int {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(clockColor, hsv)
-        return Color.HSVToColor(floatArrayOf(hsv[0], hsv[1] * 0.18f, if (dimmed) 0.55f else 0.92f))
-    }
-
     private fun lighten(color: Int, amount: Float): Int {
         val r = (Color.red(color) + (255 - Color.red(color)) * amount).toInt().coerceIn(0, 255)
         val g = (Color.green(color) + (255 - Color.green(color)) * amount).toInt().coerceIn(0, 255)
         val b = (Color.blue(color) + (255 - Color.blue(color)) * amount).toInt().coerceIn(0, 255)
         return Color.rgb(r, g, b)
-    }
-
-    companion object {
-        /** BUBBLE FONTS palette — the two knobs for this style. */
-        val BUBBLE_FONT_BG = 0xFF1B1FD6.toInt()   // cobalt blue face
-        val BUBBLE_FONT_INK = 0xFFF2ECC6.toInt()  // cream numerals
     }
 }

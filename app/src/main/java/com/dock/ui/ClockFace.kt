@@ -98,7 +98,6 @@ object ClockFaceConfig {
         val style = styleOverride ?: (prefs.getString("clock_style", "default") ?: "default")
         view.clockStyle = when (style) {
             "bubble" -> AnimatedClockView.ClockStyle.BUBBLE
-            "bubblefonts" -> AnimatedClockView.ClockStyle.BUBBLE_FONTS
             "neon" -> AnimatedClockView.ClockStyle.NEON
             "mono" -> AnimatedClockView.ClockStyle.MONO
             "gradient" -> AnimatedClockView.ClockStyle.GRADIENT

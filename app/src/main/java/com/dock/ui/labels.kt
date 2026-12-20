@@ -11,7 +11,6 @@ internal fun styleLabel(style: String): String = when (style) {
     "mono" -> "Mono"
     "gradient" -> "Gradient"
     "outline" -> "Outline"
-    "bubblefonts" -> "Bubble Fonts"
     else -> style.replaceFirstChar { it.uppercase(Locale.getDefault()) }
 }
 
