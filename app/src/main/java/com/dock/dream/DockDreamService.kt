@@ -513,6 +513,20 @@ class DockDreamService : DreamService() {
             val batteryPct = prefs.getInt(getString(R.string.pref_key_battery_font_size), 100)
             batteryStatus?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
                 12f * batteryPct / 100f)
+            // Seed the current level: the receiver only fires on change, so a
+            // dream that starts on the clock would otherwise show no number
+            // until the battery actually moves.
+            val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) {
+                val pct = level * 100 / scale
+                batteryStatus?.text = "$pct%"
+                batteryIcon?.level = pct
+                batteryIcon?.charging =
+                    sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+                        BatteryManager.BATTERY_STATUS_CHARGING
+            }
         }
 
         // Slideshow (the page starts it when it becomes visible)
