@@ -26,6 +26,11 @@ import com.dock.dream.AnimatedClockView
  */
 object ClockFaceRevision {
     val value = mutableStateOf(0)
+
+    /** Call after writing a clock pref so every live face re-applies. */
+    fun bump() {
+        value.value++
+    }
 }
 
 /**
@@ -190,7 +195,7 @@ fun ClockFace(
     val revision = ClockFaceRevision.value
     val prefListener = remember(prefs) {
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            ClockFaceRevision.value++
+            ClockFaceRevision.bump()
         }
     }
     DisposableEffect(prefs) {
