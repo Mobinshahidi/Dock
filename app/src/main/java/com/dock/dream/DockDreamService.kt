@@ -524,7 +524,7 @@ class DockDreamService : DreamService() {
                 batteryStatus?.text = "$pct%"
                 batteryIcon?.level = pct
                 batteryIcon?.charging =
-                    sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+                    sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
                         BatteryManager.BATTERY_STATUS_CHARGING
             }
         }
