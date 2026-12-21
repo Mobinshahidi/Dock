@@ -237,11 +237,13 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
                 face = (prev + 1 + lookRandom.nextInt(faces - 1)) % faces
             }
             bfLooks[i] = DigitLook(face).apply {
-                size = 0.90f + lookRandom.nextFloat() * 0.20f   // 0.90..1.10
-                sx = 0.90f + lookRandom.nextFloat() * 0.28f     // 0.90..1.18
-                skew = (lookRandom.nextFloat() - 0.5f) * 0.16f  // -0.08..0.08
-                tilt = (lookRandom.nextFloat() - 0.5f) * 10f    // -5..5 degrees
-                dy = (lookRandom.nextFloat() - 0.5f) * 0.06f    // -0.03..0.03
+                // Ranges kept small: bigger spreads made the fat bubble glyphs
+                // collide with the next digit (seen on device).
+                size = 0.93f + lookRandom.nextFloat() * 0.10f   // 0.93..1.03
+                sx = 0.93f + lookRandom.nextFloat() * 0.13f     // 0.93..1.06
+                skew = (lookRandom.nextFloat() - 0.5f) * 0.08f  // -0.04..0.04
+                tilt = (lookRandom.nextFloat() - 0.5f) * 6f     // -3..3 degrees
+                dy = (lookRandom.nextFloat() - 0.5f) * 0.04f    // -0.02..0.02
             }
         }
         invalidate()
@@ -728,7 +730,9 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val look = bfLooks[bfSlots[i]]
             digitPaint.typeface = BubbleFaces.faces[look.face]
             digitPaint.textSize = base * look.size
-            bfWidths[i] = digitPaint.measureText(bfChars[i].toString()) * look.sx
+            // Small pad: the bubble fonts' ink can overhang their advance
+            // width, which made adjacent digits touch after a random roll.
+            bfWidths[i] = digitPaint.measureText(bfChars[i].toString()) * look.sx + base * 0.03f
             sumW += bfWidths[i]
         }
         // R10-2: the spacing control is a percentage of the clock size, and
