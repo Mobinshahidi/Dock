@@ -618,11 +618,32 @@ class DockDreamService : DreamService() {
         }
     }
 
+    private var lastPluggedState = -1
+
     private fun registerBatteryReceiver() {
         unregisterBatteryReceiver()
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        lastPluggedState = -1
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
         batteryReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                // R16: every plug/unplug re-randomizes the bubble clock digits.
+                if (intent.action == Intent.ACTION_POWER_CONNECTED ||
+                    intent.action == Intent.ACTION_POWER_DISCONNECTED
+                ) {
+                    if (::clockDisplay.isInitialized) clockDisplay.rerollBubbleLooks()
+                    return
+                }
+                // R16: the charger state also changes on the regular battery
+                // broadcast (cmd battery unplug/reset, some chargers): reroll
+                // the bubble digits whenever it flips.
+                val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                if (lastPluggedState >= 0 && plugged != lastPluggedState) {
+                    if (::clockDisplay.isInitialized) clockDisplay.rerollBubbleLooks()
+                }
+                lastPluggedState = plugged
                 val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1

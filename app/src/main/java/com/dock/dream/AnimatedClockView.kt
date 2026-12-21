@@ -50,12 +50,13 @@ object BubbleFaces {
  * Step 1: fixed values (face = slot, neutral geometry) so the style can be
  * reviewed on device; randomisation lands in a later step.
  */
-class DigitLook(val face: Int) {
-    val size = 1f    // fraction of the base text size
-    val sx = 1f      // horizontal stretch
-    val skew = 0f    // horizontal skew
-    val tilt = 0f    // degrees
-    val dy = 0f      // vertical offset as a fraction of base
+class DigitLook(face: Int) {
+    var face: Int = face
+    var size = 1f    // fraction of the base text size
+    var sx = 1f      // horizontal stretch
+    var skew = 0f    // horizontal skew
+    var tilt = 0f    // degrees
+    var dy = 0f      // vertical offset as a fraction of base
     var amp = 10f    // wobble amplitude in degrees (later step)
     var delayMs = 0f // wobble start delay in ms (later step)
 }
@@ -214,8 +215,37 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     private val tb = Rect()
 
-    /** Fixed looks for step 1: slot i uses face i with neutral geometry. */
+    /** One look per digit slot (H1, H2, M1, M2); re-rolled on plug/unplug. */
     private val bfLooks = arrayOf(DigitLook(0), DigitLook(1), DigitLook(2), DigitLook(3))
+
+    private val lookRandom = java.util.Random()
+
+    /**
+     * Gives each of the four bubble digits a new face and a new geometry
+     * (size, stretch, skew, tilt, vertical offset). Called once when the
+     * clock is created and again whenever the charger is plugged or
+     * unplugged (R16), so the bubble clock never looks the same twice in a
+     * row. Each digit picks a different face from the previous roll.
+     */
+    fun rerollBubbleLooks() {
+        val faces = BubbleFaces.faces.size
+        if (faces == 0) return
+        for (i in bfLooks.indices) {
+            val prev = bfLooks[i].face
+            var face = lookRandom.nextInt(faces)
+            if (faces > 1 && face == prev) {
+                face = (prev + 1 + lookRandom.nextInt(faces - 1)) % faces
+            }
+            bfLooks[i] = DigitLook(face).apply {
+                size = 0.90f + lookRandom.nextFloat() * 0.20f   // 0.90..1.10
+                sx = 0.90f + lookRandom.nextFloat() * 0.28f     // 0.90..1.18
+                skew = (lookRandom.nextFloat() - 0.5f) * 0.16f  // -0.08..0.08
+                tilt = (lookRandom.nextFloat() - 0.5f) * 10f    // -5..5 degrees
+                dy = (lookRandom.nextFloat() - 0.5f) * 0.06f    // -0.03..0.03
+            }
+        }
+        invalidate()
+    }
 
     // Reusable per-run buffers so onDraw allocates nothing.
     private val bfChars = CharArray(4)
@@ -224,6 +254,8 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
 
     init {
         BubbleFaces.init(context)
+        // First roll: every dream start gets its own arrangement.
+        rerollBubbleLooks()
     }
 
     private var displayText = ""
