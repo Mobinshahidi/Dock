@@ -71,15 +71,71 @@ object Placement {
         violations(rects, minW, minH).isEmpty()
 
     /**
+     * Closest position to [r] that keeps [r]'s size, stays inside the canvas
+     * and does not intersect any other rect, or null when the canvas is too
+     * full to fit it. Candidates are the canvas edges and every sibling's
+     * edges (flush against, aligned with), so the search is small and
+     * deterministic.
+     */
+    private fun freeSpot(rects: List<NRect?>, self: Int, r: NRect): NRect? {
+        val xs = LinkedHashSet<Float>()
+        val ys = LinkedHashSet<Float>()
+        xs += 0f
+        xs += 1f - r.w
+        ys += 0f
+        ys += 1f - r.h
+        for (i in rects.indices) {
+            if (i == self) continue
+            val o = rects[i] ?: continue
+            xs += o.x
+            xs += o.right
+            xs += o.x - r.w
+            xs += o.right - r.w
+            ys += o.y
+            ys += o.bottom
+            ys += o.y - r.h
+            ys += o.bottom - r.h
+        }
+        var best: NRect? = null
+        var bestDist = Float.MAX_VALUE
+        for (x0 in xs) {
+            for (y0 in ys) {
+                if (x0 < -0.0001f || y0 < -0.0001f) continue
+                if (x0 + r.w > 1.0001f || y0 + r.h > 1.0001f) continue
+                val x = x0.coerceIn(0f, (1f - r.w).coerceAtLeast(0f))
+                val y = y0.coerceIn(0f, (1f - r.h).coerceAtLeast(0f))
+                val cand = NRect(x, y, r.w, r.h)
+                var hits = false
+                for (j in rects.indices) {
+                    if (j == self) continue
+                    val o = rects[j] ?: continue
+                    if (intersects(cand, o)) {
+                        hits = true
+                        break
+                    }
+                }
+                if (hits) continue
+                val d = kotlin.math.abs(cand.x - r.x) + kotlin.math.abs(cand.y - r.y)
+                if (d < bestDist) {
+                    bestDist = d
+                    best = cand
+                }
+            }
+        }
+        return best
+    }
+
+    /**
      * Return a layout that satisfies the invariant, moving as little as
      * possible:
      *
      *  1. every rect is sanitized (bounds + minimum size);
-     *  2. overlapping pairs are separated along the cheapest axis that keeps
-     *     the moved rect inside the canvas;
-     *  3. if nothing fits — only possible when the canvas really is too small
-     *     for the minimum sizes — the offending rect is shrunk toward its
-     *     minimum until it does, and its position re-clamped.
+     *  2. an overlapping pair is separated: the later rect is moved to the
+     *     nearest free spot at its size, failing that the earlier one is;
+     *  3. when no free spot exists at that size (three widgets on a full
+     *     canvas), the later rect is shrunk a step and the search repeats,
+     *     so the new widget ends up in the free strip rather than on top of
+     *     a sibling. It never gives up while a smaller size still fits.
      *
      * Deterministic: the same input always produces the same output, so a
      * layout cannot oscillate between two states across reloads.
@@ -88,49 +144,54 @@ object Placement {
         val out = rects.map { it?.let { r -> sanitize(r, minW, minH) } }.toMutableList()
         val indices = out.indices.filter { out[it] != null }
 
-        repeat(24) {
-            var fixed = false
-            outer@ for (a in indices.indices) {
-                for (b in a + 1 until indices.size) {
-                    val ia = indices[a]
-                    val ib = indices[b]
+        repeat(64) {
+            var a = -1
+            var b = -1
+            outer@ for (ia in indices) {
+                for (ib in indices) {
+                    if (ib <= ia) continue
                     val ra = out[ia] ?: continue
                     val rb = out[ib] ?: continue
-                    if (!intersects(ra, rb)) continue
-
-                    // Cheapest move that clears this sibling and stays inside.
-                    val pushes = listOf(
-                        (ra.right - rb.x) to 0f,
-                        (ra.x - rb.right) to 0f,
-                        0f to (ra.bottom - rb.y),
-                        0f to (ra.y - rb.bottom),
-                    )
-                    val chosen = pushes
-                        .filter { (dx, dy) ->
-                            val nx = rb.x + dx
-                            val ny = rb.y + dy
-                            nx >= 0f && ny >= 0f &&
-                                nx + rb.w <= 1f && ny + rb.h <= 1f
-                        }
-                        .minByOrNull { (dx, dy) -> kotlin.math.abs(dx) + kotlin.math.abs(dy) }
-
-                    if (chosen != null) {
-                        out[ib] = NRect(rb.x + chosen.first, rb.y + chosen.second, rb.w, rb.h)
-                        fixed = true
-                        continue@outer
-                    }
-
-                    // No room to move: shrink toward the minimum instead.
-                    if (rb.w > minW + 0.0001f || rb.h > minH + 0.0001f) {
-                        val nw = (rb.w * 0.85f).coerceAtLeast(minW)
-                        val nh = (rb.h * 0.85f).coerceAtLeast(minH)
-                        out[ib] = sanitize(NRect(rb.x, rb.y, nw, nh), minW, minH)
-                        fixed = true
-                        continue@outer
+                    if (intersects(ra, rb)) {
+                        a = ia
+                        b = ib
+                        break@outer
                     }
                 }
             }
-            if (!fixed) return@repeat
+            if (a < 0) return out
+
+            // 1. move the later rect to a free spot at its size.
+            val rb = out[b] ?: return out
+            freeSpot(out, b, rb)?.let {
+                out[b] = it
+                return@repeat
+            }
+            // 2. move the earlier rect instead.
+            val ra = out[a] ?: return out
+            freeSpot(out, a, ra)?.let {
+                out[a] = it
+                return@repeat
+            }
+            // 3. no room at these sizes: shrink the later rect a step and
+            //    retry (a smaller version may fit the free strip). Once the
+            //    later one is at its minimum, make room by shrinking the
+            //    earlier one instead.
+            if (rb.w <= minW + 0.0001f && rb.h <= minH + 0.0001f) {
+                val ra2 = out[a] ?: return out
+                if (ra2.w <= minW + 0.0001f && ra2.h <= minH + 0.0001f) return out
+                out[a] = sanitize(
+                    NRect(ra2.x, ra2.y, ra2.w * 0.85f, ra2.h * 0.85f),
+                    minW,
+                    minH,
+                )
+                return@repeat
+            }
+            out[b] = sanitize(
+                NRect(rb.x, rb.y, rb.w * 0.85f, rb.h * 0.85f),
+                minW,
+                minH,
+            )
         }
         return out
     }

@@ -721,8 +721,24 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
         // A growing edge stops at a sibling: resizing may not push one widget
         // over another (the free move is what gets resolved on drop instead).
+        // A layout that is ALREADY overlapping (a third widget squeezed in by
+        // an older build) must stay editable, otherwise every resize is
+        // refused forever: the guard only refuses overlap that the resize
+        // would newly create.
         val proposed = RectF(rectL.toFloat(), rectT.toFloat(), rectR.toFloat(), rectB.toFloat())
-        if (overlappingSlots(proposed, resizeSlot).isEmpty()) {
+        // "current" comes from the layout params (the last accepted rect),
+        // not from getLeft()/getWidth(), which lag a frame behind the drag.
+        val current = if (lp.width > 0 && lp.height > 0) {
+            RectF(
+                lp.leftMargin.toFloat(),
+                lp.topMargin.toFloat(),
+                (lp.leftMargin + lp.width).toFloat(),
+                (lp.topMargin + lp.height).toFloat(),
+            )
+        } else null
+        val currentOverlaps = if (current != null) overlappingSlots(current, resizeSlot).toSet() else emptySet()
+        val newOverlaps = overlappingSlots(proposed, resizeSlot).toSet()
+        if (newOverlaps.isEmpty() || currentOverlaps.containsAll(newOverlaps)) {
             val w = rectR - rectL
             val h = rectB - rectT
             if (lp.width != w || lp.height != h || lp.leftMargin != rectL || lp.topMargin != rectT) {
