@@ -306,14 +306,14 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             // Hidden when unbound, or when the widget is scoped to the other
             // orientation only: it must not show here, take room here or
             // block a resize of the widgets that do show here.
-            if (!manager.isSlotBound(i) || !manager.slotAllowedHere(i)) {
+            if (!manager.isSlotBoundFor(this, i) || !manager.slotAllowedFor(this, i)) {
                 child.visibility = GONE
                 continue
             }
             child.visibility = VISIBLE
             slots += i
-            val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
-            val raw = manager.readSlotRect(i)
+            val bound = (0 until manager.slotCount).filter { manager.isSlotBoundFor(this, it) }
+            val raw = manager.readSlotRectFor(this, i)
                 ?: autoRect(i, bound.indexOf(i).coerceAtLeast(0), bound.size.coerceAtLeast(1))
             rects += NRect(
                 raw[0],
@@ -335,7 +335,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 kotlin.math.abs(before.h - after.h) > 0.001f
             ) {
                 Log.d(TAG, "placement corrected slot ${slots[k]}: $before -> $after")
-                manager.persistSlotRect(slots[k], after.x, after.y, after.w, after.h)
+                manager.persistSlotRectFor(this, slots[k], after.x, after.y, after.w, after.h)
             }
         }
 
@@ -393,7 +393,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val y = 0.68f
         val totalW = n * w + (n - 1) * 0.04f
         val x = ((1f - totalW) / 2f + pos * (w + 0.04f)).coerceIn(0f, 1f - w)
-        manager.persistSlotRect(slot, x, y, w, h)
+        manager.persistSlotRectFor(this, slot, x, y, w, h)
         return floatArrayOf(x, y, w, h)
     }
 
@@ -431,12 +431,12 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         super.onLayout(changed, left, top, right, bottom)
         for (i in 0 until childCount) {
             val c = slotChild(i) ?: continue
-            if (c.visibility != View.VISIBLE || !manager.isSlotBound(i)) continue
+            if (c.visibility != View.VISIBLE || !manager.isSlotBoundFor(this, i)) continue
             if (c.width <= 0 || c.height <= 0) continue
             if (pushedW[i] != c.width || pushedH[i] != c.height) {
                 pushedW[i] = c.width
                 pushedH[i] = c.height
-                manager.pushWidgetOptions(i)
+                manager.pushWidgetOptionsFor(this, i)
             }
         }
     }
@@ -461,7 +461,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             applyPositions()
             return
         }
-        manager.persistSlotRect(
+        manager.persistSlotRectFor(this, 
             slot,
             l / canvasWf(),
             t / canvasHf(),
@@ -478,7 +478,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         for (i in 0 until childCount) {
             if (i == slot) continue
             val c = slotChild(i) ?: continue
-            if (c.visibility == GONE || !manager.isSlotBound(i)) continue
+            if (c.visibility == GONE || !manager.isSlotBoundFor(this, i)) continue
             val other = childRect(i) ?: continue
             if (intersects(me, other)) return true
         }
@@ -492,7 +492,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     /** Visible, bound child's rect in canvas pixels, or null. */
     private fun childRect(i: Int): RectF? {
         val c = slotChild(i) ?: return null
-        if (c.visibility == View.GONE || !manager.isSlotBound(i)) return null
+        if (c.visibility == View.GONE || !manager.isSlotBoundFor(this, i)) return null
         return RectF(c.left.toFloat(), c.top.toFloat(), c.right.toFloat(), c.bottom.toFloat())
     }
 
@@ -754,7 +754,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 // moves, so dragging keeps working.
                 passThroughGesture = editActive() &&
                     selectedSlot >= 0 &&
-                    manager.isSlotBound(selectedSlot) &&
+                    manager.isSlotBoundFor(this, selectedSlot) &&
                     childRect(selectedSlot)?.contains(ev.x, ev.y) == true &&
                     handleAt(selectedSlot, ev.x, ev.y) == null &&
                     !inPlus(ev.x, ev.y) &&
@@ -809,7 +809,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                             ?.let { beginResize(selectedSlot, it) }
                             ?: run {
                                 val idx = slotAt(ev.x, ev.y)
-                                if (idx >= 0 && manager.isSlotBound(idx)) pendingSlot = idx
+                                if (idx >= 0 && manager.isSlotBoundFor(this, idx)) pendingSlot = idx
                                 else pendingEmpty = true
                             }
                     }
@@ -853,7 +853,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                     wasResize || wasMove -> invalidate()
                     tappedRemove -> {
                         selectedSlot
-                            .takeIf { it >= 0 && manager.isSlotBound(it) }
+                            .takeIf { it >= 0 && manager.isSlotBoundFor(this, it) }
                             ?.let {
                                 haptic()
                                 manager.removeWidget(it)
@@ -915,7 +915,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
         // Selection: outline + 8 handles
         val sel = selectedSlot.takeIf { it in 0 until childCount }?.let { slotChild(it) }
-        if (sel != null && sel.visibility != View.GONE && manager.isSlotBound(selectedSlot)) {
+        if (sel != null && sel.visibility != View.GONE && manager.isSlotBoundFor(this, selectedSlot)) {
             val l = sel.left.toFloat()
             val t = sel.top.toFloat()
             val r = sel.right.toFloat()

@@ -14,7 +14,6 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
 import androidx.preference.PreferenceManager
 import com.dock.R
@@ -29,6 +28,14 @@ import com.dock.R
  * - Style each slot: rounded corners, @color/bg_surface background, no shadows
  * - When widgets_enabled=false: hide rail and slot containers
  * - Release widget host on dream stop to avoid leaks
+ *
+ * Every rail view (each screensaver page and the Edit dock canvas) gets its own
+ * [Binding]: slot containers and host views live with the rail for as long as
+ * the rail is alive. Swapping pages therefore never detaches a widget view.
+ * That matters because a collection widget (the Users widget reads its list
+ * through a RemoteViewsService) re-queries its adapter whenever its view is
+ * detached and re-attached, which is the flicker you saw going page 1 -> page 2
+ * -> page 1.
  */
 class WidgetHostManager private constructor(
     private val context: Context
@@ -62,28 +69,30 @@ class WidgetHostManager private constructor(
         }
     }
 
+    /** One rail's slot containers and host views. */
+    private class Binding(
+        val rail: ViewGroup,
+        val pageNum: Int,
+        var isLandscape: Boolean,
+    ) {
+        val slotViews = arrayOfNulls<FrameLayout>(MAX_SLOTS)
+        val hostViews = arrayOfNulls<AppWidgetHostView>(MAX_SLOTS)
+    }
+
     // AppWidgetHost
     private val appWidgetHost = LoggingAppWidgetHost(context, HOST_ID)
     private val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(context)
 
-    // Views
-    private var widgetRail: ViewGroup? = null
-    private val slotViews = arrayOfNulls<FrameLayout>(MAX_SLOTS)
-    private val hostViews = arrayOfNulls<AppWidgetHostView>(MAX_SLOTS)
+    private val bindings = java.util.IdentityHashMap<ViewGroup, Binding>()
 
-    // Host views kept per widget page. createView() re-inflates the widget's
-    // RemoteViews and the slot stays blank until the provider answers — that
-    // was the reload flash when the screensaver swapped pages. Keeping the
-    // views lets a page swap just re-parent them into the new containers.
-    private val pageHostCache = HashMap<Int, Array<AppWidgetHostView?>>()
-    private val pageIdCache = HashMap<Int, IntArray>()
+    /** The binding the no-rail API (edit flows) operates on. */
+    private var binding: Binding? = null
 
     // State
     var slotCount = 1
         private set
     private var isEnabled = true
     private var isStarted = false
-    private var currentIsLandscape = false
     private var editingSurface = false
 
     /**
@@ -93,28 +102,48 @@ class WidgetHostManager private constructor(
      */
     private var editorIsLandscape = true
 
-    /** Which widget page this rail is bound to (1 = the classic page-1 keys). */
+    /** Which widget page the no-rail API is bound to (1 = the classic page-1 keys). */
     var pageNum: Int = 1
         private set
+
+    private fun bindingOf(rail: View?): Binding? = rail?.let { bindings[it] }
 
     private fun widgetPrefs(): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** Base binding key for this page, before any orientation suffix. */
-    private fun bindingBase(slot: Int): String =
-        if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$slot" else "page${pageNum}_slot$slot"
+    /** Base binding key for a page, before any orientation suffix. */
+    private fun bindingBase(page: Int, slot: Int): String =
+        if (page == 1) "${PREFS_KEY_SLOT_PREFIX}$slot" else "page${page}_slot$slot"
+
+    private fun bindingKey(page: Int, slot: Int): String = bindingBase(page, slot)
+
+    /** Rect key base for a page; page 1 keeps living in the default prefs. */
+    private fun rectBase(page: Int, slot: Int): String =
+        if (page == 1) "slot_rect_${slot + 1}" else "page${page}_slot_rect_${slot + 1}"
+
+    private fun rectPrefs(page: Int): SharedPreferences =
+        if (page == 1) PreferenceManager.getDefaultSharedPreferences(context) else widgetPrefs()
 
     /**
-     * Orientation suffix for this surface. The Edit dock edits the
-     * orientation its switch is on; the screensaver must use the orientation
-     * the phone is actually in — using the editor's choice here would make a
-     * portrait screensaver render the landscape layout. Layout sets are
-     * always per orientation, seeded from the shared keys so an existing
-     * layout keeps working untouched.
+     * Orientation suffix for a binding. The Edit dock edits the orientation
+     * its switch is on; the screensaver must use the orientation the phone is
+     * actually in — using the editor's choice here would make a portrait
+     * screensaver render the landscape layout. Layout sets are always per
+     * orientation, seeded from the shared keys so an existing layout keeps
+     * working untouched.
      */
-    private fun suffix(): String {
-        val landscape = if (editingSurface) editorIsLandscape else currentIsLandscape
+    private fun suffixOf(b: Binding?): String {
+        val landscape = when {
+            b != null -> b.isLandscape
+            editingSurface -> editorIsLandscape
+            else -> false
+        }
         return if (landscape) "_l" else "_p"
+    }
+
+    private fun rectKeyOf(b: Binding?, slot: Int): String {
+        val page = b?.pageNum ?: pageNum
+        return rectBase(page, slot) + suffixOf(b)
     }
 
     /** Which orientation the Edit dock is designing (R6-1). */
@@ -123,38 +152,23 @@ class WidgetHostManager private constructor(
     }
 
     /**
-     * Bindings are orientation-independent: which widget sits in a slot is
-     * decided once, and the per-widget scope (R6-2) decides which
-     * orientations show it.
-     */
-    private fun bindingKey(slot: Int): String = bindingBase(slot)
-
-    /** Rect key base for this page; page 1 keeps living in the default prefs. */
-    private fun rectBase(slot: Int): String =
-        if (pageNum == 1) "slot_rect_${slot + 1}" else "page${pageNum}_slot_rect_${slot + 1}"
-
-    private fun rectPrefs(): SharedPreferences =
-        if (pageNum == 1) PreferenceManager.getDefaultSharedPreferences(context) else widgetPrefs()
-
-    private fun rectKey(slot: Int): String = rectBase(slot) + suffix()
-
-    /**
      * First use of an orientation layout copies the shared rectangles into
      * the per-orientation keys, so an existing layout keeps working and
      * nothing ever vanishes when you start designing one orientation.
      * Idempotent: it only fills keys that do not exist yet.
      */
-    private fun seedSplitKeys() {
-        val s = suffix()
-        val rp = rectPrefs()
+    private fun seedSplitKeys(b: Binding?) {
+        val page = b?.pageNum ?: pageNum
+        val s = suffixOf(b)
+        val rp = rectPrefs(page)
         for (i in 0 until slotCount) {
-            val base = rectBase(i)
+            val base = rectBase(page, i)
             val shared = rp.getString(base, null) ?: continue
             if (rp.getString(base + s, null) == null) {
                 rp.edit().putString(base + s, shared).apply()
             }
         }
-        Log.d(TAG, "seedOrientationRects: page=$pageNum suffix=$s done")
+        Log.d(TAG, "seedOrientationRects: page=$page suffix=$s done")
     }
 
     /**
@@ -164,12 +178,13 @@ class WidgetHostManager private constructor(
      * rectangles move.
      */
     fun applyToBoth() {
-        val s = suffix()
+        val page = binding?.pageNum ?: pageNum
+        val s = suffixOf(binding)
         val other = if (s == "_l") "_p" else "_l"
-        val rp = rectPrefs()
+        val rp = rectPrefs(page)
         val re = rp.edit()
         for (i in 0 until slotCount) {
-            val base = rectBase(i)
+            val base = rectBase(page, i)
             val cur = rp.getString(base + s, null)
             if (cur == null) {
                 re.remove(base).remove(base + other)
@@ -178,7 +193,7 @@ class WidgetHostManager private constructor(
             }
         }
         re.apply()
-        Log.d(TAG, "applyToBoth: page=$pageNum from suffix=$s")
+        Log.d(TAG, "applyToBoth: page=$page from suffix=$s")
     }
 
     // ------------------------------------------------------------------
@@ -187,23 +202,26 @@ class WidgetHostManager private constructor(
     // show-in-landscape switches (R6-3).
     // ------------------------------------------------------------------
 
-    private fun scopeKey(slot: Int): String =
-        if (pageNum == 1) "slot_scope_$slot" else "page${pageNum}_slot_scope_$slot"
+    private fun scopeKey(page: Int, slot: Int): String =
+        if (page == 1) "slot_scope_$slot" else "page${page}_slot_scope_$slot"
 
-    /** "both" (default) / "p" / "l". */
-    fun widgetScope(slot: Int): String =
-        widgetPrefs().getString(scopeKey(slot), "both") ?: "both"
+    private fun scopeOf(page: Int, slot: Int): String =
+        widgetPrefs().getString(scopeKey(page, slot), "both") ?: "both"
+
+    /** "both" (default) / "p" / "l" for the current binding's page. */
+    fun widgetScope(slot: Int): String = scopeOf(binding?.pageNum ?: pageNum, slot)
 
     fun setWidgetScope(slot: Int, scope: String) {
-        widgetPrefs().edit().putString(scopeKey(slot), scope).apply()
-        applyScopeAlphas()
+        val page = binding?.pageNum ?: pageNum
+        widgetPrefs().edit().putString(scopeKey(page, slot), scope).apply()
+        binding?.let { applyScopeAlphas(it) }
         // The canvas hides out-of-scope widgets (and gives their room back),
         // so re-derive the layout as soon as the scope changes.
-        recomputeSlots()
+        recomputeSlots(binding)
     }
 
-    private fun scopeAllows(slot: Int, isLandscape: Boolean): Boolean =
-        when (widgetScope(slot)) {
+    private fun scopeAllows(page: Int, slot: Int, isLandscape: Boolean): Boolean =
+        when (scopeOf(page, slot)) {
             "p" -> !isLandscape
             "l" -> isLandscape
             else -> true
@@ -216,12 +234,23 @@ class WidgetHostManager private constructor(
      * it was left dimmed in the editor its box still blocked resizing of the
      * widgets that do show in this orientation.
      */
-    fun slotAllowedHere(slot: Int): Boolean = scopeAllows(slot, currentIsLandscape)
+    fun slotAllowedHere(slot: Int): Boolean {
+        val b = binding
+        val page = b?.pageNum ?: pageNum
+        val land = b?.isLandscape ?: (if (editingSurface) editorIsLandscape else false)
+        return scopeAllows(page, slot, land)
+    }
 
-    private fun applyScopeAlphas() {
+    /** [slotAllowedHere] for one specific rail (the screensaver's canvases). */
+    fun slotAllowedFor(rail: ViewGroup, slot: Int): Boolean {
+        val b = bindingOf(rail) ?: return true
+        return scopeAllows(b.pageNum, slot, b.isLandscape)
+    }
+
+    private fun applyScopeAlphas(b: Binding) {
         for (i in 0 until slotCount) {
-            val view = hostViews[i] ?: continue
-            view.alpha = if (scopeAllows(i, currentIsLandscape)) 1f else 0f
+            val view = b.hostViews[i] ?: continue
+            view.alpha = if (scopeAllows(b.pageNum, i, b.isLandscape)) 1f else 0f
         }
     }
 
@@ -261,51 +290,88 @@ class WidgetHostManager private constructor(
      *   uneditable canvas).
      */
     fun init(widgetRail: ViewGroup, isLandscape: Boolean, editingSurface: Boolean = false, pageNum: Int = 1) {
-        val prevPage = this.pageNum
-        this.widgetRail = widgetRail
         this.editingSurface = editingSurface
         this.viewContext = widgetRail.context.applicationContext
-        this.currentIsLandscape = isLandscape
-        this.pageNum = pageNum
         if (editingSurface) editorIsLandscape = isLandscape
+        this.pageNum = pageNum
         loadPersistedState()
-        seedSplitKeys()
-        createSlotViews()
-        // Re-parent already-bound host views into the new slot containers —
-        // the rail instance may have changed (screensaver ↔ Edit dock).
-        // Only when they belong to this same page: another page's views must
-        // not be dragged into this rail.
-        if (prevPage == pageNum) {
-            for (i in 0 until slotCount) {
-                hostViews.getOrNull(i)?.let { setHostView(i, it) }
-            }
+
+        val existing = bindings[widgetRail]
+        val b = if (existing != null && existing.pageNum == pageNum) {
+            existing.also { it.isLandscape = isLandscape }
+        } else {
+            Binding(widgetRail, pageNum, isLandscape).also { bindings[widgetRail] = it }
         }
-        // The rail starts GONE in XML; if setEnabled() ran while the rail
-        // was still null, apply the desired visibility now that it exists.
-        if (isEnabled) showRail() else hideRail()
+        binding = b
+        seedSplitKeys(b)
+        if (b.slotViews.none { it != null }) createSlotViews(b)
+        recomputeSlots(b)
+        applyScopeAlphas(b)
+        // The rail starts GONE in XML; apply the desired visibility now that
+        // it is bound.
+        if (isEnabled) showRail(b) else hideRail(b)
     }
 
     /**
-     * True when this manager is currently bound to this exact rail and page.
-     * The screensaver's pages ask before rebinding on a page change: a swipe
-     * back to an already-bound widget page must not rebuild its host views.
+     * Screensaver pages call this: bind this page's rail without touching the
+     * other pages' views. The binding (containers + host views) stays alive
+     * for the whole dream, so switching pages is just [showPage].
      */
-    fun isBoundTo(rail: ViewGroup, page: Int): Boolean =
-        isStarted && !editingSurface && widgetRail === rail && pageNum == page
+    fun bindPage(widgetRail: ViewGroup, isLandscape: Boolean, pageNum: Int) {
+        this.editingSurface = false
+        this.viewContext = widgetRail.context.applicationContext
+        this.pageNum = pageNum
+        loadPersistedState()
 
-    /** Start binding all widgets. Must be called after init(). */
+        val b = bindings[widgetRail] ?: Binding(widgetRail, pageNum, isLandscape).also {
+            bindings[widgetRail] = it
+        }
+        b.isLandscape = isLandscape
+        binding = b
+        seedSplitKeys(b)
+        if (b.slotViews.none { it != null }) createSlotViews(b)
+        if (!isStarted && isEnabled) {
+            isStarted = true
+            appWidgetHost.startListening()
+        }
+        if (isEnabled) {
+            bindAllWidgets(b)
+            showRail(b)
+        } else {
+            hideRail(b)
+        }
+        recomputeSlots(b)
+    }
+
+    /**
+     * Make [rail] the page the no-rail API talks about (a screensaver page
+     * became visible). Nothing is detached or re-bound: each page keeps its
+     * own views.
+     */
+    fun showPage(rail: ViewGroup) {
+        val b = bindings[rail] ?: return
+        binding = b
+        pageNum = b.pageNum
+        applyScopeAlphas(b)
+        recomputeSlots(b)
+    }
+
+    /** Start binding widgets for the current rail. Must be called after init(). */
     fun start() {
         if (!isEnabled || isStarted) return
         isStarted = true
         appWidgetHost.startListening()
-        bindAllWidgets()
+        binding?.let { bindAllWidgets(it) }
     }
 
-    /** Stop and release all widget resources. */
+    /** Stop and release every page's widget views. */
     fun stop() {
-        if (!isStarted) return
         isStarted = false
-        unbindAllWidgets()
+        for (b in bindings.values.toList()) {
+            for (i in 0 until slotCount) setHostView(b, i, null)
+        }
+        bindings.clear()
+        binding = null
         appWidgetHost.stopListening()
     }
 
@@ -315,11 +381,21 @@ class WidgetHostManager private constructor(
         isEnabled = enabled
         persistEnabled()
         if (enabled) {
-            if (isStarted) start()
-            showRail()
+            if (!isStarted) {
+                isStarted = true
+                appWidgetHost.startListening()
+            }
+            for (b in bindings.values) {
+                bindAllWidgets(b)
+                showRail(b)
+            }
         } else {
-            stop()
-            hideRail()
+            isStarted = false
+            for (b in bindings.values) {
+                for (i in 0 until slotCount) setHostView(b, i, null)
+                hideRail(b)
+            }
+            appWidgetHost.stopListening()
         }
     }
 
@@ -342,21 +418,17 @@ class WidgetHostManager private constructor(
     /** Set number of slots (1-3). Recreates slot views. */
     fun setSlotCount(count: Int) {
         slotCount = count.coerceIn(1, MAX_SLOTS)
-        createSlotViews()
         persistSlotCount()
-        if (isStarted) {
-            unbindAllWidgets()
-            bindAllWidgets()
-        }
+        val b = binding ?: return
+        createSlotViews(b)
+        if (isStarted) bindAllWidgets(b)
     }
 
     /** Call after per-slot size preferences change to rebuild views. */
     fun notifySlotSizeChanged() {
-        createSlotViews()
-        if (isStarted) {
-            unbindAllWidgets()
-            bindAllWidgets()
-        }
+        val b = binding ?: return
+        createSlotViews(b)
+        if (isStarted) bindAllWidgets(b)
     }
 
     /** Launch widget picker for a specific slot. */
@@ -419,7 +491,8 @@ class WidgetHostManager private constructor(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setHostView(slotIndex, hostView)
+            val b = binding
+            if (b != null) { setHostView(b, slotIndex, hostView) } else { Log.w(TAG, "finalizeWidgetBinding: no binding") }
             persistWidget(slotIndex, provider, appWidgetId)
             Log.d(TAG, "finalizeWidgetBinding: success slot=$slotIndex id=$appWidgetId provider=$provider")
             return true
@@ -432,74 +505,62 @@ class WidgetHostManager private constructor(
 
     /** Remove widget from a slot. */
     fun removeWidget(slotIndex: Int) {
+        val b = binding ?: return
         if (slotIndex !in 0 until slotCount) return
-        val hostView = hostViews[slotIndex]
+        val hostView = b.hostViews[slotIndex]
         val appWidgetId = hostView?.appWidgetId
         if (appWidgetId != null) {
             appWidgetHost.deleteAppWidgetId(appWidgetId)
         }
-        setHostView(slotIndex, null)
-        clearPersistedWidget(slotIndex)
+        setHostView(b, slotIndex, null)
+        clearPersistedWidget(b.pageNum, slotIndex)
     }
 
     // ------------------------------------------------------------------
     // Private implementation
     // ------------------------------------------------------------------
 
-    private fun createSlotViews() {
-        widgetRail?.removeAllViews()
+    private fun createSlotViews(b: Binding) {
+        b.rail.removeAllViews()
 
         // The canvas positions slots from persisted normalized rects —
         // no row orientation, no fixed rail height, no weight layout.
         for (i in 0 until slotCount) {
             val slotContainer = WidgetSlotLayout(context)
             // No box of its own — the widget's RemoteViews is the border.
-            widgetRail?.addView(slotContainer)
-            slotViews[i] = slotContainer
+            b.rail.addView(slotContainer)
+            b.slotViews[i] = slotContainer
         }
-        recomputeSlots()
+        for (i in slotCount until MAX_SLOTS) b.slotViews[i] = null
+        recomputeSlots(b)
     }
 
-    private fun bindAllWidgets() {
+    private fun bindAllWidgets(b: Binding) {
         for (i in 0 until slotCount) {
-            bindPersistedWidget(i)
+            bindPersistedWidget(b, i)
         }
     }
 
-    private fun unbindAllWidgets() {
-        // The views stay referenced by pageHostCache so a page swap can
-        // re-parent them instead of re-inflating the widget.
-        for (i in 0 until slotCount) {
-            setHostView(i, null)
-        }
-    }
-
-    private fun cacheHostView(slotIndex: Int, appWidgetId: Int, view: AppWidgetHostView) {
-        val views = pageHostCache.getOrPut(pageNum) { arrayOfNulls(MAX_SLOTS) }
-        if (slotIndex < views.size) views[slotIndex] = view
-        val ids = pageIdCache.getOrPut(pageNum) { IntArray(MAX_SLOTS) { -1 } }
-        if (slotIndex < ids.size) ids[slotIndex] = appWidgetId
-    }
-
-    private fun bindPersistedWidget(slotIndex: Int) {
+    private fun bindPersistedWidget(b: Binding, slotIndex: Int) {
         val prefs = widgetPrefs()
-        val key = bindingKey(slotIndex)
+        val key = bindingKey(b.pageNum, slotIndex)
         val flattened = prefs.getString("${key}_provider", null)
         val appWidgetId = prefs.getInt("${key}_id", -1)
         if (flattened != null && appWidgetId != -1) {
             val provider = ComponentName.unflattenFromString(flattened)
             if (provider != null) {
-                Log.d(TAG, "bindPersistedWidget slot=$slotIndex id=$appWidgetId provider=$provider")
+                Log.d(TAG, "bindPersistedWidget page=${b.pageNum} slot=$slotIndex id=$appWidgetId provider=$provider")
                 try {
                     val info = getWidgetProviderInfo(appWidgetId) ?: run {
                         Log.w(TAG, "bindPersistedWidget: no info for slot=$slotIndex, clearing")
-                        clearPersistedWidget(slotIndex)
+                        clearPersistedWidget(b.pageNum, slotIndex)
                         return
                     }
-                    val cached = pageHostCache[pageNum]?.getOrNull(slotIndex)
-                    if (cached != null && pageIdCache[pageNum]?.getOrNull(slotIndex) == appWidgetId) {
-                        Log.d(TAG, "bindPersistedWidget: reuse cached slot=$slotIndex id=$appWidgetId page=$pageNum")
-                        setHostView(slotIndex, cached)
+                    val existing = b.hostViews.getOrNull(slotIndex)
+                    if (existing != null && existing.appWidgetId == appWidgetId) {
+                        // Already bound in this rail: keep the live view, only
+                        // make sure it sits in the current slot container.
+                        setHostView(b, slotIndex, existing)
                         return
                     }
                     val hostView = appWidgetHost.createView(viewContext, appWidgetId, info)
@@ -507,48 +568,54 @@ class WidgetHostManager private constructor(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    cacheHostView(slotIndex, appWidgetId, hostView)
-                    Log.d(TAG, "bindPersistedWidget: success slot=$slotIndex id=$appWidgetId")
-                    setHostView(slotIndex, hostView)
+                    Log.d(TAG, "bindPersistedWidget: success page=${b.pageNum} slot=$slotIndex id=$appWidgetId")
+                    setHostView(b, slotIndex, hostView)
                 } catch (e: Exception) {
                     Log.e(TAG, "bindPersistedWidget: exception slot=$slotIndex id=$appWidgetId", e)
                 }
             } else {
                 Log.w(TAG, "bindPersistedWidget: null provider for slot=$slotIndex, clearing")
-                clearPersistedWidget(slotIndex)
+                clearPersistedWidget(b.pageNum, slotIndex)
             }
         }
     }
 
-    private fun setHostView(slotIndex: Int, hostView: AppWidgetHostView?) {
-        val container = slotViews[slotIndex] ?: run {
+    private fun setHostView(b: Binding, slotIndex: Int, hostView: AppWidgetHostView?) {
+        val container = b.slotViews[slotIndex] ?: run {
             Log.w(TAG, "setHostView: no container for slot=$slotIndex")
             return
         }
         container.removeAllViews()
         hostView?.let {
-            // The view may still sit in a previous rail's container
-            // (dream <-> Edit dock swaps) — detach before re-adding.
-            (it.parent as? android.view.ViewGroup)?.removeView(it)
+            // The view may still sit in another container (e.g. the View
+            // recreated its slot containers) — detach before re-adding.
+            (it.parent as? ViewGroup)?.removeView(it)
             container.addView(it)
         }
-        hostViews[slotIndex] = hostView
-        applyScopeAlphas()
-        Log.d(TAG, "setHostView slot=$slotIndex view=${hostView != null}")
+        b.hostViews[slotIndex] = hostView
+        applyScopeAlphas(b)
+        Log.d(TAG, "setHostView page=${b.pageNum} slot=$slotIndex view=${hostView != null}")
 
         // The canvas re-derives every slot's rect from prefs.
-        recomputeSlots()
+        recomputeSlots(b)
 
         // Widget size options are pushed from WidgetCanvasLayout.onLayout,
         // once the slot container has its real size — pushing them from here
         // (posted, before layout) told every widget it was the whole page.
-        (widgetRail as? WidgetCanvasLayout)?.onSlotBindingChanged(slotIndex)
+        (b.rail as? WidgetCanvasLayout)?.onSlotBindingChanged(slotIndex)
     }
 
     /** Push the container's laid-out size to the provider as sizing options. */
-    fun pushWidgetOptions(slotIndex: Int) {
-        val hostView = hostViews[slotIndex] ?: return
-        val container = slotViews[slotIndex] ?: return
+    fun pushWidgetOptions(slotIndex: Int) = pushWidgetOptions(binding, slotIndex)
+
+    /** [pushWidgetOptions] for one rail (the screensaver's canvases). */
+    fun pushWidgetOptionsFor(rail: ViewGroup, slotIndex: Int) =
+        pushWidgetOptions(bindingOf(rail), slotIndex)
+
+    private fun pushWidgetOptions(b: Binding?, slotIndex: Int) {
+        val bal = b ?: return
+        val hostView = bal.hostViews.getOrNull(slotIndex) ?: return
+        val container = bal.slotViews.getOrNull(slotIndex) ?: return
         val wPx = container.width
         val hPx = container.height
         if (wPx <= 0 || hPx <= 0) return
@@ -565,15 +632,19 @@ class WidgetHostManager private constructor(
             hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
         }
         appWidgetManager.updateAppWidgetOptions(hostView.appWidgetId, options)
-        Log.d(TAG, "pushWidgetOptions: slot=$slotIndex ${wDp}x${hDp}dp")
+        Log.d(TAG, "pushWidgetOptions: page=${bal.pageNum} slot=$slotIndex ${wDp}x${hDp}dp")
     }
 
-    /** True when a widget is bound to this rail position. */
-    fun isSlotBound(slotIndex: Int): Boolean = hostViews.getOrNull(slotIndex) != null
+    /** True when a widget is bound to this rail position (current binding). */
+    fun isSlotBound(slotIndex: Int): Boolean = binding?.hostViews?.getOrNull(slotIndex) != null
+
+    /** [isSlotBound] for one rail (the screensaver's canvases). */
+    fun isSlotBoundFor(rail: ViewGroup, slotIndex: Int): Boolean =
+        bindingOf(rail)?.hostViews?.getOrNull(slotIndex) != null
 
     /** Provider's preferred size in dp (fallback when the provider is gone). */
-    private fun naturalSize(slotIndex: Int): Pair<Int, Int> {
-        val id = hostViews.getOrNull(slotIndex)?.appWidgetId ?: return 120 to 80
+    private fun naturalSize(b: Binding?, slotIndex: Int): Pair<Int, Int> {
+        val id = b?.hostViews?.getOrNull(slotIndex)?.appWidgetId ?: return 120 to 80
         val info = appWidgetManager.getAppWidgetInfo(id)
         val w = info?.minWidth ?: 0
         val h = info?.minHeight ?: 0
@@ -596,21 +667,26 @@ class WidgetHostManager private constructor(
      * slot gets its persisted normalized rect (x, y, w, h fractions) as
      * pixel layout params. Unbound slots collapse (GONE).
      */
-    fun recomputeSlots() {
-        val canvas = widgetRail
-        if (canvas is WidgetCanvasLayout) {
-            canvas.applyPositions()
-            return
-        }
-        widgetRail?.requestLayout()
+    fun recomputeSlots() = recomputeSlots(binding)
+
+    private fun recomputeSlots(b: Binding?) {
+        val bal = b ?: return
+        (bal.rail as? WidgetCanvasLayout)?.applyPositions() ?: bal.rail.requestLayout()
     }
 
     /**
      * Persisted normalized rect "x,y,w,h" (fractions of the canvas), or
      * null on first use — the canvas auto-places and persists at once.
      */
-    fun readSlotRect(slotIndex: Int): FloatArray? {
-        val raw = rectPrefs().getString(rectKey(slotIndex), null) ?: return null
+    fun readSlotRect(slotIndex: Int): FloatArray? = readSlotRect(binding, slotIndex)
+
+    /** [readSlotRect] for one rail (the screensaver's canvases). */
+    fun readSlotRectFor(rail: ViewGroup, slotIndex: Int): FloatArray? =
+        readSlotRect(bindingOf(rail), slotIndex)
+
+    private fun readSlotRect(b: Binding?, slotIndex: Int): FloatArray? {
+        val page = b?.pageNum ?: pageNum
+        val raw = rectPrefs(page).getString(rectKeyOf(b, slotIndex), null) ?: return null
         val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
         if (parts.size != 4) return null
         // R11-1: sanitize on read. A rect written by an older build (or by
@@ -620,56 +696,48 @@ class WidgetHostManager private constructor(
         return floatArrayOf(r.x, r.y, r.w, r.h)
     }
 
-    fun persistSlotRect(slotIndex: Int, x: Float, y: Float, w: Float, h: Float) {
+    fun persistSlotRect(slotIndex: Int, x: Float, y: Float, w: Float, h: Float) =
+        persistSlotRect(binding, slotIndex, x, y, w, h)
+
+    /** [persistSlotRect] for one rail (the screensaver's canvases). */
+    fun persistSlotRectFor(rail: ViewGroup, slotIndex: Int, x: Float, y: Float, w: Float, h: Float) =
+        persistSlotRect(bindingOf(rail), slotIndex, x, y, w, h)
+
+    private fun persistSlotRect(b: Binding?, slotIndex: Int, x: Float, y: Float, w: Float, h: Float) {
         // R11-1: clamping each value into [0,1] on its own is not enough —
         // x = 0.9 with w = 0.9 escapes the canvas, and that is exactly how an
         // overflowing rect got into prefs. Sanitize the rect as a whole.
         val r = Placement.sanitize(NRect(x, y, w, h), MIN_N, MIN_N)
-        rectPrefs().edit()
+        val page = b?.pageNum ?: pageNum
+        rectPrefs(page).edit()
             .putString(
-                rectKey(slotIndex),
+                rectKeyOf(b, slotIndex),
                 "%.4f,%.4f,%.4f,%.4f".format(r.x, r.y, r.w, r.h),
             )
             .apply()
     }
 
-    /**
-     * The rail moved a child: rotate the bindings (provider/id/scale) exactly
-     * like the view move, then re-derive the layout from the new order.
-     */
-    private fun <T> rotated(list: List<T>, from: Int, to: Int): List<T> {
-        val arr = list.toMutableList()
-        if (from !in arr.indices || to !in arr.indices || from == to) return list
-        val moved = arr.removeAt(from)
-        arr.add(to, moved)
-        return arr
-    }
-
-    // Legacy scale-commit entry point — superseded by persistSlotRect
-    // (the canvas stores normalized rects; settings S/M/L still compose
-    // on top through slotScale/slotScaleY).
-
     /** Whether widgets are allowed in the current orientation. */
-    private fun showRail() {
+    private fun showRail(b: Binding) {
         // The rail is always visible now: per-widget scope decides which
         // widgets render in each orientation (R6-2 / R6-3), so a global
         // toggle can no longer blank the whole page.
         Log.d(
             TAG,
-            "showRail: VISIBLE rail=$widgetRail enabled=$isEnabled" +
+            "showRail: VISIBLE page=${b.pageNum} rail=${b.rail} enabled=$isEnabled" +
                 if (editingSurface) " (editing surface)" else "",
         )
-        widgetRail?.visibility = View.VISIBLE
+        b.rail.visibility = View.VISIBLE
         for (i in 0 until slotCount) {
-            slotViews[i]?.visibility = View.VISIBLE
+            b.slotViews[i]?.visibility = View.VISIBLE
         }
     }
 
-    private fun hideRail() {
-        Log.d(TAG, "hideRail: GONE (enabled=$isEnabled)")
-        widgetRail?.visibility = View.GONE
+    private fun hideRail(b: Binding) {
+        Log.d(TAG, "hideRail: GONE page=${b.pageNum} (enabled=$isEnabled)")
+        b.rail.visibility = View.GONE
         for (i in 0 until slotCount) {
-            slotViews[i]?.visibility = View.GONE
+            b.slotViews[i]?.visibility = View.GONE
         }
     }
 
@@ -694,15 +762,16 @@ class WidgetHostManager private constructor(
     }
 
     private fun persistWidget(slotIndex: Int, provider: ComponentName, appWidgetId: Int) {
-        val key = bindingKey(slotIndex)
+        val page = binding?.pageNum ?: pageNum
+        val key = bindingKey(page, slotIndex)
         widgetPrefs().edit()
             .putString("${key}_provider", provider.flattenToString())
             .putInt("${key}_id", appWidgetId)
             .apply()
     }
 
-    private fun clearPersistedWidget(slotIndex: Int) {
-        val key = bindingKey(slotIndex)
+    private fun clearPersistedWidget(page: Int, slotIndex: Int) {
+        val key = bindingKey(page, slotIndex)
         widgetPrefs().edit()
             .remove("${key}_provider")
             .remove("${key}_id")

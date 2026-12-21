@@ -20,31 +20,23 @@ class WidgetsPage(
     private val manager = WidgetHostManager.getInstance(context)
 
     override fun attach() {
-        // stop → init → start: always rebind from prefs, even when the
-        // editor left the host running (real-time sync of add/remove).
-        // pageNum decides which page's widgets this rail binds — the manager
-        // is a singleton, so only the visible page is attached at a time.
-        manager.stop()
-        manager.init(rail, isLandscape, pageNum = pageNum)
-        manager.start()
+        // Each widget page keeps its own binding (slot containers + host
+        // views) for the whole dream. bindPage() creates it once and leaves
+        // every other page's views alone, so a page swap never detaches a
+        // widget view (the Users widget re-queries its list adapter on
+        // detach/attach and flashed on every page change).
+        manager.bindPage(rail, isLandscape, pageNum)
     }
 
     override fun detach() {
         manager.stop()
     }
 
-    /**
-     * The host manager is a singleton and binds one rail at a time, so with
-     * more than one widget page only the last attach() won and the other page
-     * stayed empty. Swiping to a widget page rebinds here when the manager is
-     * not already on this rail (and leaves it alone when it is, so returning
-     * to a page does not rebuild its widgets).
-     */
     override fun resume() {
-        if (!manager.isBoundTo(rail, pageNum)) attach()
+        // Just make this page the one the manager talks about; the views are
+        // already in place and stay attached.
+        manager.showPage(rail)
     }
 
-    // Keep the binding while the page is off screen: all pages stay alive in
-    // the pager, and pausing would only make the next resume rebuild them.
     override fun pause() {}
 }
