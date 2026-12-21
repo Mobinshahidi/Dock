@@ -81,11 +81,11 @@ class DockDreamService : DreamService() {
 
     private val batteryStatus: TextView?
         get() = batteryStatusView
-            ?: findClockView(R.id.battery_status)?.also { batteryStatusView = it }
+            ?: findClockView<TextView>(R.id.battery_status)?.also { batteryStatusView = it }
 
     private val batteryIcon: BatteryIconView?
         get() = batteryIconView
-            ?: findClockView(R.id.battery_icon)?.also { batteryIconView = it }
+            ?: findClockView<BatteryIconView>(R.id.battery_icon)?.also { batteryIconView = it }
 
     /** findViewById that cannot throw once the dream window is gone. */
     private fun <T : View> findClockView(id: Int): T? = try {
