@@ -71,6 +71,13 @@ class WidgetHostManager private constructor(
     private val slotViews = arrayOfNulls<FrameLayout>(MAX_SLOTS)
     private val hostViews = arrayOfNulls<AppWidgetHostView>(MAX_SLOTS)
 
+    // Host views kept per widget page. createView() re-inflates the widget's
+    // RemoteViews and the slot stays blank until the provider answers — that
+    // was the reload flash when the screensaver swapped pages. Keeping the
+    // views lets a page swap just re-parent them into the new containers.
+    private val pageHostCache = HashMap<Int, Array<AppWidgetHostView?>>()
+    private val pageIdCache = HashMap<Int, IntArray>()
+
     // State
     var slotCount = 1
         private set
@@ -254,6 +261,7 @@ class WidgetHostManager private constructor(
      *   uneditable canvas).
      */
     fun init(widgetRail: ViewGroup, isLandscape: Boolean, editingSurface: Boolean = false, pageNum: Int = 1) {
+        val prevPage = this.pageNum
         this.widgetRail = widgetRail
         this.editingSurface = editingSurface
         this.viewContext = widgetRail.context.applicationContext
@@ -265,8 +273,12 @@ class WidgetHostManager private constructor(
         createSlotViews()
         // Re-parent already-bound host views into the new slot containers —
         // the rail instance may have changed (screensaver ↔ Edit dock).
-        for (i in 0 until slotCount) {
-            hostViews.getOrNull(i)?.let { setHostView(i, it) }
+        // Only when they belong to this same page: another page's views must
+        // not be dragged into this rail.
+        if (prevPage == pageNum) {
+            for (i in 0 until slotCount) {
+                hostViews.getOrNull(i)?.let { setHostView(i, it) }
+            }
         }
         // The rail starts GONE in XML; if setEnabled() ran while the rail
         // was still null, apply the desired visibility now that it exists.
@@ -455,9 +467,18 @@ class WidgetHostManager private constructor(
     }
 
     private fun unbindAllWidgets() {
+        // The views stay referenced by pageHostCache so a page swap can
+        // re-parent them instead of re-inflating the widget.
         for (i in 0 until slotCount) {
             setHostView(i, null)
         }
+    }
+
+    private fun cacheHostView(slotIndex: Int, appWidgetId: Int, view: AppWidgetHostView) {
+        val views = pageHostCache.getOrPut(pageNum) { arrayOfNulls(MAX_SLOTS) }
+        if (slotIndex < views.size) views[slotIndex] = view
+        val ids = pageIdCache.getOrPut(pageNum) { IntArray(MAX_SLOTS) { -1 } }
+        if (slotIndex < ids.size) ids[slotIndex] = appWidgetId
     }
 
     private fun bindPersistedWidget(slotIndex: Int) {
@@ -475,11 +496,18 @@ class WidgetHostManager private constructor(
                         clearPersistedWidget(slotIndex)
                         return
                     }
+                    val cached = pageHostCache[pageNum]?.getOrNull(slotIndex)
+                    if (cached != null && pageIdCache[pageNum]?.getOrNull(slotIndex) == appWidgetId) {
+                        Log.d(TAG, "bindPersistedWidget: reuse cached slot=$slotIndex id=$appWidgetId page=$pageNum")
+                        setHostView(slotIndex, cached)
+                        return
+                    }
                     val hostView = appWidgetHost.createView(viewContext, appWidgetId, info)
                     hostView.layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
+                    cacheHostView(slotIndex, appWidgetId, hostView)
                     Log.d(TAG, "bindPersistedWidget: success slot=$slotIndex id=$appWidgetId")
                     setHostView(slotIndex, hostView)
                 } catch (e: Exception) {

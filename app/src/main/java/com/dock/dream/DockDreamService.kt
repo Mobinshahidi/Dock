@@ -825,15 +825,14 @@ class DockDreamService : DreamService() {
     }
 
     /**
-     * Night dim is a visible dimming of the clock too, not only of the screen
-     * brightness: `dimmed` in AnimatedClockView only touches the neon glow and
-     * the gradient highlight, so the bubble/plain/outline styles looked
-     * untouched at night. Fading the whole clock container covers every style
-     * (the date and battery readout live inside it as well).
+     * Night dim is a visible dimming of everything on screen, not only of the
+     * screen brightness: `dimmed` in AnimatedClockView only touches the neon
+     * glow and the gradient highlight, and dimming just the clock container
+     * left the widget and photo pages at full brightness. Fade the pager, so
+     * every page dims together.
      */
     private fun applyNightDimVisual() {
-        if (!::clockContainer.isInitialized) return
-        clockContainer.alpha = if (isNightDimActive()) 0.55f else 1f
+        pager?.alpha = if (isNightDimActive()) 0.55f else 1f
     }
 
     private fun startDimScheduler() {
