@@ -728,7 +728,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         var sumW = 0f
         for (i in 0 until n) {
             val look = bfLooks[bfSlots[i]]
-            digitPaint.typeface = BubbleFaces.faces[look.face]
+            // Measure with the SAME typeface the glyph is drawn with: the
+            // weight control can make it bold, and measuring the regular cut
+            // produced widths narrower than the drawn glyph (digits touched).
+            digitPaint.typeface = bubbleFace(look.face)
             digitPaint.textSize = base * look.size
             // The bubble fonts' ink can overhang their advance width (the fat
             // strokes spill outside the measured advance), so lay the glyphs
