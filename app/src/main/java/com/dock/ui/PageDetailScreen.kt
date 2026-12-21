@@ -75,15 +75,19 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     val ctx = LocalContext.current
     val pm = ctx.packageManager
     val prefs = remember { PagesPrefs.prefs(ctx) }
-    val pageNum = PagesPrefs.pageNumOf(pageId)
-    val displayNum = remember(pageId) {
-        buildSequence(ctx).firstOrNull { it.id == pageId }?.displayNum ?: pageNum
+    // The page switcher below changes the page in place: pushing another
+    // page_detail destination onto the back stack made Back walk through every
+    // page that had been visited instead of returning to the Pages screen.
+    var pageIdState by remember { mutableStateOf(pageId) }
+    val pageNum = PagesPrefs.pageNumOf(pageIdState)
+    val displayNum = remember(pageIdState) {
+        buildSequence(ctx).firstOrNull { it.id == pageIdState }?.displayNum ?: pageNum
     }
     // External changes (classic settings, bind consent) refresh on resume.
     val resumeTick = rememberResumeTick()
     // First edit syncs the rail to the redesign's fixed3-slot model.
     remember { WidgetSlots.ensureRail(ctx) }
-    var slots by remember(resumeTick) { mutableStateOf(loadSlots(ctx, pageNum)) }
+    var slots by remember(resumeTick, pageIdState) { mutableStateOf(loadSlots(ctx, pageNum)) }
     val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
     // The scope chips above write prefs, so re-read them on this tick.
     var scopeTick by remember { mutableStateOf(0) }
@@ -186,14 +190,20 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     widgetPages.forEach { id ->
-                        val active = id == pageId
+                        val active = id == pageIdState
                         Box(
                             Modifier
                                 .weight(1f)
                                 .heightIn(min = 36.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(if (active) Dock.Accent else Dock.Sunk)
-                                .clickable { if (!active) nav.navigate("page_detail/$id") },
+                                .clickable {
+                                    if (!active) {
+                                        pageIdState = id
+                                        pickerSlot = null
+                                        removeTarget = null
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -272,7 +282,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                             BoundSlotCard(
                                 view = view,
                                 slotNumber = index + 1,
-                                scope = remember(scopeTick, resumeTick, pageId) {
+                                scope = remember(scopeTick, resumeTick, pageIdState) {
                                     WidgetSlots.scope(ctx, pageNum, index)
                                 },
                                 onChange = { pickerSlot = index },

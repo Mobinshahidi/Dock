@@ -787,19 +787,14 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     }
 
     /**
-     * The bundled face for a slot, given the weight control (R10-3). The
-     * bubble glyphs come from six display fonts with one cut each, so "bold"
-     * is the system's synthetic bold on top of that face — a real, visible
-     * stroke change in the preview, the hero and the dream alike. "light" has
-     * no lighter cut to ask for and stays on the face itself.
+     * The bundled face for a slot. The bubble glyphs come from six display
+     * fonts with one cut each and they are already very fat, so the weight
+     * control cannot fake-bold them: the system's synthetic bold thickens the
+     * strokes until the counters of 2/3/4/5/6/8/9/0 close up and the digits
+     * read as solid blobs. The face is used as cut for every weight.
      */
-    private fun bubbleFace(index: Int): Typeface {
-        val base = BubbleFaces.faces.getOrElse(index) { BubbleFaces.faces[0] }
-        return when (digitWeight) {
-            "bold" -> Typeface.create(base, Typeface.BOLD)
-            else -> base
-        }
-    }
+    private fun bubbleFace(index: Int): Typeface =
+        BubbleFaces.faces.getOrElse(index) { BubbleFaces.faces[0] }
 
     /** Draws one glyph centred on (cx, cy) with its own look, colour and alpha. */
     private fun drawBubbleGlyph(
