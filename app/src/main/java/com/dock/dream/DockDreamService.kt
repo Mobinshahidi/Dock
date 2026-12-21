@@ -69,11 +69,30 @@ class DockDreamService : DreamService() {
     private var clockPageIndex = -1
     private var dreaming = false
 
-    // Battery readout: lives in the clock page's date row now (R9-2), so it is
-    // looked up on demand — absent whenever the Clock page is not in the
-    // sequence, which is why every use below is null-safe.
-    private val batteryStatus: TextView? get() = findViewById(R.id.battery_status)
-    private val batteryIcon: BatteryIconView? get() = findViewById(R.id.battery_icon)
+    // Battery readout: lives in the clock page's date row (R9-2).
+    //
+    // Cached once found. DreamService.findViewById delegates to the service's
+    // window, and that window is null once the dream is stopping — which is
+    // exactly the NPE in the crash stack (R11-2): a late callback (a shake
+    // frame, a battery change) ran getBatteryStatus() after teardown. Reading
+    // a null cache instead can never touch a dead window.
+    private var batteryStatusView: TextView? = null
+    private var batteryIconView: BatteryIconView? = null
+
+    private val batteryStatus: TextView?
+        get() = batteryStatusView
+            ?: findClockView(R.id.battery_status)?.also { batteryStatusView = it }
+
+    private val batteryIcon: BatteryIconView?
+        get() = batteryIconView
+            ?: findClockView(R.id.battery_icon)?.also { batteryIconView = it }
+
+    /** findViewById that cannot throw once the dream window is gone. */
+    private fun <T : View> findClockView(id: Int): T? = try {
+        if (dreaming) findViewById<T>(id) else null
+    } catch (e: Exception) {
+        null
+    }
 
     // Clock views — live on the Clock page
     private lateinit var clockContainer: LinearLayout
@@ -194,6 +213,10 @@ class DockDreamService : DreamService() {
     override fun onDreamingStopped() {
         super.onDreamingStopped()
         dreaming = false
+        // The window goes away with the dream; drop the cached views so a late
+        // callback reads null instead of asking a dead window for them (R11-2).
+        batteryStatusView = null
+        batteryIconView = null
         stopPages()
         unregisterSensor()
         unregisterBatteryReceiver()
@@ -258,6 +281,9 @@ class DockDreamService : DreamService() {
         displayResources = displayContext.resources
         val view = LayoutInflater.from(displayContext).inflate(R.layout.dream_dock, null)
         setContentView(view)
+        // Fresh tree: whatever we found before belongs to the old window.
+        batteryStatusView = null
+        batteryIconView = null
 
         root = findViewById(R.id.dream_root)
         val pager = findViewById<ViewPager2>(R.id.dream_pager)
@@ -510,8 +536,9 @@ class DockDreamService : DreamService() {
         // Battery readout: the Clock page is only attached to the window once
         // ViewPager2 lays out, so syncing here (before that) found no views at
         // all and the row stayed GONE no matter what the setting said (R10-4).
-        // Post it on a view we already hold — that runs after the attach.
-        clockContainer.post { syncBatteryViews() }
+        // Post it on a view we already hold — that runs after the attach, and
+        // only while the dream is still alive (R11-2).
+        clockContainer.post { if (dreaming) syncBatteryViews() }
 
         // Slideshow (the page starts it when it becomes visible)
         slideshowManager.setEnabled(slideshowEnabled)

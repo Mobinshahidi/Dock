@@ -314,7 +314,17 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         layoutRetries = 0
         val cw = canvasWf()
         val ch = canvasHf()
-        val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
+        // Normalized minimums for this canvas: 60dp as a fraction of it.
+        val minW = minPx / cw
+        val minH = minPx / ch
+
+        // R11-1: read every bound rect, sanitize it and resolve the WHOLE
+        // layout in normalized space before a single child is positioned. The
+        // invariant therefore holds on the first frame instead of being
+        // repaired after it, and the same resolved numbers are written back so
+        // prefs satisfy it too.
+        val slots = ArrayList<Int>()
+        val rects = ArrayList<NRect?>()
         for (i in 0 until manager.slotCount) {
             val child = slotChild(i) ?: continue
             if (!manager.isSlotBound(i)) {
@@ -322,17 +332,46 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 continue
             }
             child.visibility = VISIBLE
-            val rect = manager.readSlotRect(i)
+            slots += i
+            val bound = (0 until manager.slotCount).filter { manager.isSlotBound(it) }
+            val raw = manager.readSlotRect(i)
                 ?: autoRect(i, bound.indexOf(i).coerceAtLeast(0), bound.size.coerceAtLeast(1))
-            val scale = manager.slotScale(i)
-            var w = (rect[2] * scale * cw).roundToInt().coerceAtLeast(minPx)
-            var h = (rect[3] * manager.slotScaleY(i) * ch).roundToInt().coerceAtLeast(minPx)
-            var l = (rect[0] * cw).roundToInt()
-            var t = (rect[1] * ch).roundToInt()
+            rects += NRect(
+                raw[0],
+                raw[1],
+                raw[2] * manager.slotScale(i),
+                raw[3] * manager.slotScaleY(i),
+            )
+        }
+        val resolved = Placement.resolve(rects, minW, minH)
+
+        // Write back anything the resolver had to correct (persistSlotRect
+        // sanitizes again, so this can never introduce a bad value).
+        for (k in slots.indices) {
+            val before = rects[k] ?: continue
+            val after = resolved[k] ?: continue
+            if (kotlin.math.abs(before.x - after.x) > 0.001f ||
+                kotlin.math.abs(before.y - after.y) > 0.001f ||
+                kotlin.math.abs(before.w - after.w) > 0.001f ||
+                kotlin.math.abs(before.h - after.h) > 0.001f
+            ) {
+                Log.d(TAG, "placement corrected slot ${slots[k]}: $before -> $after")
+                manager.persistSlotRect(slots[k], after.x, after.y, after.w, after.h)
+            }
+        }
+
+        for (k in slots.indices) {
+            val i = slots[k]
+            val child = slotChild(i) ?: continue
+            val r = resolved[k] ?: continue
+            var w = (r.w * cw).roundToInt().coerceAtLeast(minPx)
+            var h = (r.h * ch).roundToInt().coerceAtLeast(minPx)
+            var l = (r.x * cw).roundToInt()
+            var t = (r.y * ch).roundToInt()
             w = w.coerceAtMost(canvasW())
             h = h.coerceAtMost(canvasH())
-            l = l.coerceIn(0, canvasW() - w)
-            t = t.coerceIn(0, canvasH() - h)
+            l = l.coerceIn(0, (canvasW() - w).coerceAtLeast(0))
+            t = t.coerceIn(0, (canvasH() - h).coerceAtLeast(0))
             val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
             lp.leftMargin = l
             lp.topMargin = t
@@ -343,16 +382,20 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 child.layoutParams = lp
             }
         }
-        // A layout is also the moment an old overlap gets corrected: two
-        // widgets sitting on top of each other are separated here. Posted,
-        // because the children's bounds only exist after the layout pass this
-        // call just requested — reading them now would read the old positions.
-        post {
-            resolveAllOverlaps()
-            // First real layout is on screen now: fade the canvas in (R10-1).
-            alpha = 1f
-        }
+        // The first valid layout is in place: show the canvas (R10-1).
+        if (alpha != 1f) alpha = 1f
         invalidate()
+    }
+
+    /**
+     * A widget host view can be added after the first layout (the AppWidget
+     * host and ViewPager are both asynchronous), which is what made the first
+     * frame show an unpositioned, overflowing widget. Position it here, before
+     * it can ever be drawn (R10-1 / R11-1).
+     */
+    override fun onViewAdded(child: View?) {
+        super.onViewAdded(child)
+        if (width > 0 && height > 0) applyPositions()
     }
 
     /** First-run placement: a centered row in the lower third; persisted at once. */
@@ -382,6 +425,15 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val h = lp.height.coerceIn(0, maxH)
         val l = lp.leftMargin.coerceIn(0, (maxW - w).coerceAtLeast(0))
         val t = lp.topMargin.coerceIn(0, (maxH - h).coerceAtLeast(0))
+        // R11-1: never write a rect that breaks the invariant. If the commit
+        // would escape the canvas or sit on a sibling, drop it and re-derive
+        // the layout from the stored (valid) rects instead — a move that does
+        // not fit is simply not accepted.
+        if (invalidCommit(slot, l, t, w, h)) {
+            Log.d(TAG, "persist: refusing invalid rect for slot $slot, reverting")
+            applyPositions()
+            return
+        }
         manager.persistSlotRect(
             slot,
             l / canvasWf(),
@@ -389,6 +441,21 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             w / canvasWf(),
             h / canvasHf(),
         )
+    }
+
+    /** True when a candidate pixel rect escapes the canvas or hits a sibling. */
+    private fun invalidCommit(slot: Int, l: Int, t: Int, w: Int, h: Int): Boolean {
+        if (l < 0 || t < 0 || w <= 0 || h <= 0) return true
+        if (l + w > canvasW() || t + h > canvasH()) return true
+        val me = RectF(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + h).toFloat())
+        for (i in 0 until childCount) {
+            if (i == slot) continue
+            val c = slotChild(i) ?: continue
+            if (c.visibility == GONE || !manager.isSlotBound(i)) continue
+            val other = childRect(i) ?: continue
+            if (intersects(me, other)) return true
+        }
+        return false
     }
 
     // ------------------------------------------------------------------
@@ -453,23 +520,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         child.layoutParams = lp
         persist(slot)
         return true
-    }
-
-    /**
-     * One pass over every bound slot: separate anything that is overlapping.
-     * Runs after a layout so a widget that was dropped on top of another
-     * (or arrived that way from an older build) is pushed apart on its own.
-     */
-    private fun resolveAllOverlaps() {
-        var guard = 0
-        while (guard++ < 6) {
-            val victim = (0 until childCount).firstOrNull { i ->
-                val r = childRect(i) ?: return@firstOrNull false
-                overlappingSlots(r, i).isNotEmpty()
-            } ?: break
-            if (!pushApart(victim)) break
-        }
-        invalidate()
     }
 
     /**
@@ -747,11 +797,12 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 val tappedEmpty = pendingEmpty
                 val tappedRemove = pendingRemove
                 if (wasResize) persist(resizeSlot)
-                // Dropped on top of a sibling: push it clear rather than leave
-                // one widget behind another.
+                // Dropped on top of a sibling: push it clear FIRST, then let
+                // persist validate — if it still does not fit, persist refuses
+                // the rect and reverts to the last valid layout (R11-1).
                 if (wasMove) {
-                    persist(movedSlot)
                     pushApart(movedSlot)
+                    persist(movedSlot)
                 }
                 clearGestureState()
 

@@ -41,6 +41,12 @@ class WidgetHostManager private constructor(
         private const val PREFS_NAME = "dock_widget_prefs"
         private const val PREFS_KEY_SLOT_COUNT = "widget_slot_count"
         private const val PREFS_KEY_SLOT_PREFIX = "widget_slot_"
+
+        /**
+         * Smallest accepted rect, as a fraction of the canvas — the stored
+         * form of the layout's 60dp minimum (R11-1).
+         */
+        private const val MIN_N = 0.05f
         private const val PREFS_KEY_ENABLED = "widgets_enabled"
 
         @Volatile private var INSTANCE: WidgetHostManager? = null
@@ -570,19 +576,22 @@ class WidgetHostManager private constructor(
         val raw = rectPrefs().getString(rectKey(slotIndex), null) ?: return null
         val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
         if (parts.size != 4) return null
-        return floatArrayOf(parts[0], parts[1], parts[2], parts[3])
+        // R11-1: sanitize on read. A rect written by an older build (or by
+        // hand) can still escape the canvas; nothing downstream should ever
+        // see an unsanitized value.
+        val r = Placement.sanitize(NRect(parts[0], parts[1], parts[2], parts[3]), MIN_N, MIN_N)
+        return floatArrayOf(r.x, r.y, r.w, r.h)
     }
 
     fun persistSlotRect(slotIndex: Int, x: Float, y: Float, w: Float, h: Float) {
+        // R11-1: clamping each value into [0,1] on its own is not enough —
+        // x = 0.9 with w = 0.9 escapes the canvas, and that is exactly how an
+        // overflowing rect got into prefs. Sanitize the rect as a whole.
+        val r = Placement.sanitize(NRect(x, y, w, h), MIN_N, MIN_N)
         rectPrefs().edit()
             .putString(
                 rectKey(slotIndex),
-                "%.4f,%.4f,%.4f,%.4f".format(
-                    x.coerceIn(0f, 1f),
-                    y.coerceIn(0f, 1f),
-                    w.coerceIn(0.05f, 1f),
-                    h.coerceIn(0.05f, 1f),
-                ),
+                "%.4f,%.4f,%.4f,%.4f".format(r.x, r.y, r.w, r.h),
             )
             .apply()
     }

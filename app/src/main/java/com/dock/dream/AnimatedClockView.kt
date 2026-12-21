@@ -363,9 +363,25 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     /** Current springy offset for an element at [phase], scaled by [amp] px. */
     private fun shakeOffset(phase: Float, amp: Float): Pair<Float, Float> {
         if (shakeFraction >= 1f) return 0f to 0f
-        val decay = exp(-3.4f * shakeFraction)
+        // Softer decay than before: the old curve had the wobble down to ~5%
+        // of its amplitude by the midpoint, which is why a shake read as "the
+        // date moves and the digits do not" (R11-3).
+        val decay = exp(-2.6f * shakeFraction)
         val osc = sin(shakeFraction * 26f + phase) * decay
         return Pair(shakeDirX * osc * amp, shakeDirY * osc * amp)
+    }
+
+    /**
+     * Amplitude scale for a glyph's slot, so position decides both when a
+     * digit starts moving (phase) and how far it goes: the leading hour digit
+     * travels most, the trailing minute least (R11-3).
+     */
+    private fun ampFor(index: Int): Float = when (index) {
+        0 -> 1.15f
+        1 -> 0.95f
+        2 -> 1.05f
+        3 -> 0.8f
+        else -> 0.9f
     }
 
     // ------------------------------------------------------------------
@@ -705,17 +721,18 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val slot = bfSlots[i]
             val color = if (perDigit && cols != null) cols[slot] else clockColor
             val look = bfLooks[slot]
-            // R9-6: every glyph gets its own spring phase, the same way the
-            // per-digit path does — without this the bubble run stayed glued
-            // to the canvas while only the date wobbled.
-            val (sdx, sdy) = shakeOffset(phaseFor(slot), clockSize * 0.06f)
+            // R10-6/R11-3: every glyph gets its own spring phase AND its own
+            // amplitude, both derived from its position in the run — without
+            // this the bubble run stayed glued to the canvas while only the
+            // date wobbled.
+            val (sdx, sdy) = shakeOffset(phaseFor(slot), clockSize * 0.06f * ampFor(slot))
             drawBubbleGlyph(
                 canvas, bfChars[i].toString(), look, color,
                 x + bfWidths[i] / 2f + sdx, cy + sdy, base, alpha,
             )
             x += bfWidths[i] + gap
             if (i + 1 == hourDigits) {
-                val (cdx, cdy) = shakeOffset(phaseFor(2), clockSize * 0.06f)
+                val (cdx, cdy) = shakeOffset(phaseFor(2), clockSize * 0.06f * ampFor(2))
                 dotPaint.color = if (perDigit && cols != null) cols[2] else clockColor
                 dotPaint.alpha = alpha
                 canvas.drawCircle(x + colonW / 2f + cdx, cy - base * 0.18f + cdy, base * 0.065f, dotPaint)
@@ -903,7 +920,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
                 // Every glyph springs on its own phase, so all elements
                 // wobble independently instead of the run sliding as one
                 // block (R4-1: "all of them wobble correctly").
-                val (dx, dy) = shakeOffset(phaseFor(i), clockSize * 0.06f)
+                val (dx, dy) = shakeOffset(phaseFor(i), clockSize * 0.06f * ampFor(i))
                 val gx = x + dx
                 val gy = baseY + dy
                 withGlyphScale(canvas, gx, advance, gy, sx, sy) {
