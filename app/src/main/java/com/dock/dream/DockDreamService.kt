@@ -192,6 +192,7 @@ class DockDreamService : DreamService() {
             registerBatteryReceiver()
             registerDebugShake()
             startPages()
+            applySystemUiFlags()
         }
     }
 
@@ -208,6 +209,7 @@ class DockDreamService : DreamService() {
         registerDebugShake()
         startDimScheduler()
         startPages()
+        applySystemUiFlags()
     }
 
     override fun onDreamingStopped() {
@@ -243,11 +245,27 @@ class DockDreamService : DreamService() {
             window?.setDecorFitsSystemWindows(false)
             val types = android.view.WindowInsets.Type.statusBars() or
                 android.view.WindowInsets.Type.navigationBars()
-            window?.insetsController?.apply {
-                hide(types)
-                systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            val ctrl = window?.insetsController
+            if (ctrl != null) {
+                ctrl.hide(types)
+                ctrl.systemBarsBehavior =
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                Log.d(TAG, "applySystemUiFlags: insets hidden")
+            } else if (!insetsRetry) {
+                // Window exists but its controller is not ready yet (this runs
+                // from onAttachedToWindow, before the window is added).
+                insetsRetry = true
+                decor.post { applySystemUiFlags() }
             }
         }
+    }
+
+    /** Retry flag: the insets controller is not always available on first call. */
+    private var insetsRetry = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemUiFlags()
     }
 
     /**

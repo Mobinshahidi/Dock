@@ -1,16 +1,12 @@
 package com.dock.widget
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
-import android.service.dreams.DreamService
 import android.util.AttributeSet
 import android.util.Log
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -44,12 +40,12 @@ import kotlin.math.roundToInt
  *    stopped by a sibling it would otherwise grow over
  *  - the selected/dragged widget is drawn above the others (elevation; child
  *    order is the slot order, so it cannot be reordered)
- *  - "+" (top-left) → add widget (editor: picker flow; dream: wake the
- *    screensaver and land in the editor)
- *  - tap empty space → deselect (editor) / exit arrange mode (dream)
+ *  - "+" (top-left) → open the widget picker
+ *  - tap empty space → deselect
  *
- * The dream starts idle and enters arrange mode on long-press; the editor
- * ([editAlways]) is always live.
+ * The editor ([editAlways]) is the only editable surface: the screensaver's
+ * canvas is display-only (widgets there are never selected, moved or resized;
+ * use Edit dock).
  */
 class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(context, attrs) {
 
@@ -60,13 +56,15 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private val manager get() = WidgetHostManager.getInstance(context)
     private val density = resources.displayMetrics.density
 
-    /** Editor screens are always editable; the dream needs a long-press. */
+    /**
+     * True only on the Edit dock canvas. The screensaver's widgets page is
+     * display-only: no selection, no drag, no resize, no "+" (R15).
+     */
     var editAlways = false
 
-    /** Editor's "+" callback; unset in the dream (it opens the app instead). */
+    /** Editor's "+" callback. */
     var onAddRequest: (() -> Unit)? = null
 
-    private var editMode = false
     private var selectedSlot = -1
 
     /** Fires whenever the selection changes so the editor can show its controls (R6-2). */
@@ -121,11 +119,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private val plusCy = 34f * density
     private val plusR = 22f * density
 
-    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = argb(Dock.Mid)
-        textSize = 12f * density
-        textAlign = Paint.Align.CENTER
-    }
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
@@ -160,23 +153,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             (c.blue * 255).toInt(),
         )
 
-    private val detector = GestureDetector(
-        context,
-        object : GestureDetector.SimpleOnGestureListener() {
-            override fun onLongPress(e: MotionEvent) {
-                if (!editAlways && !editMode) {
-                    editMode = true
-                    haptic()
-                    val idx = slotAt(e.x, e.y)
-                    if (idx >= 0 && manager.isSlotBound(idx)) {
-                        select(idx)
-                        handleAt(idx, e.x, e.y)?.let { beginResize(idx, it) }
-                    }
-                    invalidate()
-                }
-            }
-        },
-    )
 
     private fun haptic() {
         try {
@@ -185,7 +161,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         }
     }
 
-    private fun editActive(): Boolean = editAlways || editMode
+    private fun editActive(): Boolean = editAlways
 
     init {
         // R10-1: the first frame used to draw the widgets at whatever position
@@ -767,7 +743,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        detector.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
@@ -811,8 +786,9 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (!editActive()) {
-            detector.onTouchEvent(ev)
-            return true // idle dream: consume, the slot guard owns widget taps
+            // Screensaver: display-only. Consume here; the slot lock guard
+            // owns whatever reaches the widget itself.
+            return true
         }
 
         when (ev.actionMasked) {
@@ -892,7 +868,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                     }
                     tappedEmpty -> {
                         select(-1)
-                        if (!editAlways) editMode = false
                         invalidate()
                     }
                     else -> invalidate()
@@ -910,25 +885,9 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         return true
     }
 
-    /** Editor: fire the picker callback. Dream: wake + land in the editor. */
+    /** Open the widget picker (Edit dock only). */
     private fun addWidget() {
-        val cb = onAddRequest
-        if (cb != null) {
-            cb()
-            return
-        }
-        var c: Context? = context
-        while (c is ContextWrapper && c !is DreamService) {
-            c = c.baseContext
-        }
-        (c as? DreamService)?.wakeUp()
-        val intent = Intent(context, com.dock.settings.RedesignActivity::class.java)
-            .putExtra("open_editor", true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-        }
+        onAddRequest?.invoke()
     }
 
     // ------------------------------------------------------------------
@@ -993,20 +952,5 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             }
         }
 
-        // Dream-only hint (the editor has a toolbar)
-        if (!editAlways) {
-            canvas.drawText(
-                "Drag to move · handles to resize",
-                width / 2f,
-                height - 30f * density,
-                hintPaint,
-            )
-            canvas.drawText(
-                "Tap + to add a widget · tap empty to exit",
-                width / 2f,
-                height - 10f * density,
-                hintPaint,
-            )
-        }
     }
 }

@@ -346,7 +346,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         shakeAnimator?.cancel()
         shakeFraction = 0f
         shakeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1100L
+            duration = 1600L
             interpolator = LinearInterpolator()
             addUpdateListener {
                 shakeFraction = it.animatedFraction
@@ -366,7 +366,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         // Softer decay than before: the old curve had the wobble down to ~5%
         // of its amplitude by the midpoint, which is why a shake read as "the
         // date moves and the digits do not" (R11-3).
-        val decay = exp(-2.6f * shakeFraction)
+        val decay = exp(-1.9f * shakeFraction)
         val osc = sin(shakeFraction * 26f + phase) * decay
         return Pair(shakeDirX * osc * amp, shakeDirY * osc * amp)
     }
