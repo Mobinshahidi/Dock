@@ -361,6 +361,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             }
         }
 
+        var lpChanged = false
         for (k in slots.indices) {
             val i = slots[k]
             val child = slotChild(i) ?: continue
@@ -377,17 +378,20 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             lp.leftMargin = l
             lp.topMargin = t
             val old = child.layoutParams as? FrameLayout.LayoutParams
-            Log.d(
-                TAG,
-                "applyPositions slot=$i -> $l,$t ${w}x$h " +
-                    "(old=${old?.width}x${old?.height}@${old?.leftMargin},${old?.topMargin} bound=${manager.isSlotBound(i)})",
-            )
             if (old == null || old.leftMargin != l || old.topMargin != t ||
                 old.width != w || old.height != h
             ) {
                 child.layoutParams = lp
+                lpChanged = true
             }
         }
+        // applyPositions runs from onSizeChanged, i.e. INSIDE the layout pass.
+        // Setting LayoutParams there gives the child its new margins for this
+        // pass but keeps the size it was measured with from the OLD params
+        // (the default MATCH_PARENT -> the whole rail), and Android does not
+        // run a second pass by itself: the widgets stayed full-page sized,
+        // overflowing the screen and each other. Schedule the pass.
+        if (lpChanged) post { requestLayout() }
         // The first valid layout is in place: show the canvas (R10-1).
         if (alpha != 1f) alpha = 1f
         invalidate()
