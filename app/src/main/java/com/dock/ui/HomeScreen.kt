@@ -326,64 +326,6 @@ fun HomeScreen(nav: NavController) {
                     ) { toggle(swipe, "swipe_enabled", "Swipe pages") }
                 }
 
-                // ---- App theme (R5-5) ----
-                // NightMode reads the classic "App theme" pref on every launch
-                // and pins the process to it, so a stored "dark" kept the whole
-                // app dark with no way back once the classic settings were
-                // retired. The choice lives here now.
-                val appTheme = remember(resumeTick) {
-                    mutableStateOf(
-                        prefs.getString(getString(R.string.pref_key_app_theme), "system") ?: "system"
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "App theme",
-                        style = DockType.bodyMd,
-                        color = Dock.Ink,
-                        modifier = Modifier.weight(1f),
-                    )
-                    listOf(
-                        "system" to "System",
-                        "light" to "Light",
-                        "dark" to "Dark",
-                    ).forEach { (value, label) ->
-                        val active = appTheme.value == value
-                        Box(
-                            Modifier
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) Dock.Accent else Dock.Sunk)
-                                .border(
-                                    1.dp,
-                                    if (active) Dock.Accent else Dock.Rule,
-                                    RoundedCornerShape(999.dp),
-                                )
-                                .clickable {
-                                    if (!active) {
-                                        appTheme.value = value
-                                        prefs.edit()
-                                            .putString(getString(R.string.pref_key_app_theme), value)
-                                            .apply()
-                                        NightMode.apply(ctx)
-                                        snackbarMsg = "App theme: $label"
-                                    }
-                                }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                label,
-                                style = DockType.labelMd,
-                                color = if (active) Dock.OnAccent else Dock.Mid,
-                            )
-                        }
-                    }
-                }
             }
 
             // ---- Update banner (conditional) ----

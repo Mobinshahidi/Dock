@@ -314,6 +314,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         layoutRetries = 0
         val cw = canvasWf()
         val ch = canvasHf()
+        Log.d(TAG, "applyPositions: rail=${width}x$height children=$childCount slots=${manager.slotCount}")
         // Normalized minimums for this canvas: 60dp as a fraction of it.
         val minW = minPx / cw
         val minH = minPx / ch
@@ -376,6 +377,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             lp.leftMargin = l
             lp.topMargin = t
             val old = child.layoutParams as? FrameLayout.LayoutParams
+            Log.d(
+                TAG,
+                "applyPositions slot=$i -> $l,$t ${w}x$h " +
+                    "(old=${old?.width}x${old?.height}@${old?.leftMargin},${old?.topMargin} bound=${manager.isSlotBound(i)})",
+            )
             if (old == null || old.leftMargin != l || old.topMargin != t ||
                 old.width != w || old.height != h
             ) {
@@ -411,7 +417,54 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        Log.d(TAG, "onSizeChanged: ${oldw}x$oldh -> ${w}x$h children=$childCount")
         applyPositions()
+    }
+
+    // ---------------------------------------------------------------
+    // Widget size options: pushed from onLayout, with the slot's REAL size
+    // ---------------------------------------------------------------
+
+    private val pushedW = IntArray(3)
+    private val pushedH = IntArray(3)
+
+    /** A slot was (re)bound: force the next layout pass to push its options. */
+    fun onSlotBindingChanged(slot: Int) {
+        if (slot in pushedW.indices) {
+            pushedW[slot] = -1
+            pushedH[slot] = -1
+        }
+        requestLayout()
+    }
+
+    /**
+     * Providers pick their RemoteViews layout (and scale their content) from
+     * the OPTION_APPWIDGET_MIN/MAX_* sizing options. Those had been pushed
+     * from setHostView's post{} while the slot containers still carried their
+     * default MATCH_PARENT params, so every widget was told it was the whole
+     * page (914x411dp) and rendered its content at that size — which is why a
+     * widget overflowed its slot and covered its neighbour. Push them here,
+     * from the laid-out container, and again whenever its size changes.
+     */
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        for (i in 0 until childCount) {
+            val c = slotChild(i) ?: continue
+            val clp = c.layoutParams as? FrameLayout.LayoutParams
+            Log.d(
+                TAG,
+                "onLayout: child=$i lp=${clp?.width}x${clp?.height}@${clp?.leftMargin},${clp?.topMargin} " +
+                    "actual=${c.width}x${c.height} vis=${c.visibility} bound=${manager.isSlotBound(i)}",
+            )
+            if (c.visibility != View.VISIBLE || !manager.isSlotBound(i)) continue
+            if (c.width <= 0 || c.height <= 0) continue
+            if (pushedW[i] != c.width || pushedH[i] != c.height) {
+                pushedW[i] = c.width
+                pushedH[i] = c.height
+                Log.d(TAG, "onLayout: push options slot=$i ${c.width}x${c.height}px")
+                manager.pushWidgetOptions(i)
+            }
+        }
     }
 
     private fun persist(slot: Int) {

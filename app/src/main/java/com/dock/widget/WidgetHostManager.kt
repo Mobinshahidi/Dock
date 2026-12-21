@@ -500,35 +500,33 @@ class WidgetHostManager private constructor(
         // The canvas re-derives every slot's rect from prefs.
         recomputeSlots()
 
-        // Set app widget sizing after layout — providers use OPTION_APPWIDGET_MIN/MAX_WIDTH/HEIGHT
-        // to decide which RemoteViews layout to render. Without real dimensions many render 0x0.
-        if (hostView != null) pushWidgetOptions(slotIndex)
+        // Widget size options are pushed from WidgetCanvasLayout.onLayout,
+        // once the slot container has its real size — pushing them from here
+        // (posted, before layout) told every widget it was the whole page.
+        (widgetRail as? WidgetCanvasLayout)?.onSlotBindingChanged(slotIndex)
     }
 
     /** Push the container's laid-out size to the provider as sizing options. */
-    private fun pushWidgetOptions(slotIndex: Int) {
+    fun pushWidgetOptions(slotIndex: Int) {
         val hostView = hostViews[slotIndex] ?: return
         val container = slotViews[slotIndex] ?: return
-        container.post {
-            val wPx = container.width
-            val hPx = container.height
-            if (wPx > 0 && hPx > 0) {
-                val density = container.resources.displayMetrics.density
-                val wDp = (wPx / density).toInt()
-                val hDp = (hPx / density).toInt()
-                val options = Bundle().apply {
-                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
-                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hDp)
-                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
-                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hDp)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
-                }
-                appWidgetManager.updateAppWidgetOptions(hostView.appWidgetId, options)
-                Log.d(TAG, "pushWidgetOptions: slot=$slotIndex ${wDp}x${hDp}dp")
-            }
+        val wPx = container.width
+        val hPx = container.height
+        if (wPx <= 0 || hPx <= 0) return
+        val density = container.resources.displayMetrics.density
+        val wDp = (wPx / density).toInt()
+        val hDp = (hPx / density).toInt()
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wDp)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hDp)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
+        }
+        appWidgetManager.updateAppWidgetOptions(hostView.appWidgetId, options)
+        Log.d(TAG, "pushWidgetOptions: slot=$slotIndex ${wDp}x${hDp}dp")
     }
 
     /** True when a widget is bound to this rail position. */
