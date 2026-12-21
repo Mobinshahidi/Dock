@@ -273,6 +273,14 @@ class WidgetHostManager private constructor(
         if (isEnabled) showRail() else hideRail()
     }
 
+    /**
+     * True when this manager is currently bound to this exact rail and page.
+     * The screensaver's pages ask before rebinding on a page change: a swipe
+     * back to an already-bound widget page must not rebuild its host views.
+     */
+    fun isBoundTo(rail: ViewGroup, page: Int): Boolean =
+        isStarted && !editingSurface && widgetRail === rail && pageNum == page
+
     /** Start binding all widgets. Must be called after init(). */
     fun start() {
         if (!isEnabled || isStarted) return

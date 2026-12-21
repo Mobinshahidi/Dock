@@ -56,6 +56,11 @@ class PhotoSlideshowManager private constructor(
     private var isFrontShowing = true
     private var isRunning = false
     private var isEnabled = true
+    // True once the current photo has actually been drawn. Swiping back to
+    // the photos page calls start() again; without this it reloaded the photo
+    // through Glide and crossfaded in from blank every time (looked like the
+    // page was loading from the beginning again).
+    private var photoLoaded = false
     private var intervalMillis = 60000L // default 1 minute
 
     private val handler = Handler(Looper.getMainLooper())
@@ -82,6 +87,7 @@ class PhotoSlideshowManager private constructor(
     fun setPhotoUris(uris: List<Uri>) {
         photoUris = uris
         currentIndex = 0
+        photoLoaded = false
     }
 
     /** Start the slideshow (load first photo, begin timer). */
@@ -92,7 +98,8 @@ class PhotoSlideshowManager private constructor(
         }
         isRunning = true
         showViews()
-        loadCurrentPhoto()
+        if (!photoLoaded) loadCurrentPhoto()
+        handler.removeCallbacks(advanceRunnable)
         scheduleNext()
     }
 
@@ -159,6 +166,7 @@ class PhotoSlideshowManager private constructor(
                         alpha = 0f
                         visibility = View.VISIBLE
                     }
+                    photoLoaded = true
                     crossfadeViews()
                 }
 
@@ -181,6 +189,7 @@ class PhotoSlideshowManager private constructor(
     private fun advanceSlideshow() {
         if (!isRunning || photoUris.isEmpty()) return
         currentIndex = (currentIndex + 1) % photoUris.size
+        photoLoaded = false
         loadCurrentPhoto()
         scheduleNext()
     }

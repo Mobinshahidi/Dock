@@ -33,7 +33,18 @@ class WidgetsPage(
         manager.stop()
     }
 
-    // Widgets update themselves through the host; there is nothing to pause.
-    override fun resume() {}
+    /**
+     * The host manager is a singleton and binds one rail at a time, so with
+     * more than one widget page only the last attach() won and the other page
+     * stayed empty. Swiping to a widget page rebinds here when the manager is
+     * not already on this rail (and leaves it alone when it is, so returning
+     * to a page does not rebuild its widgets).
+     */
+    override fun resume() {
+        if (!manager.isBoundTo(rail, pageNum)) attach()
+    }
+
+    // Keep the binding while the page is off screen: all pages stay alive in
+    // the pager, and pausing would only make the next resume rebuild them.
     override fun pause() {}
 }

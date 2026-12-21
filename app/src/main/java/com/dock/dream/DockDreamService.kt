@@ -461,6 +461,7 @@ class DockDreamService : DreamService() {
             baseSizePx = displayResources.getDimension(R.dimen.clock_text_size),
             dimmed = oled || isNightDimActive(),
         )
+        applyNightDimVisual()
 
         // The date and the battery readout are separate views from the digits,
         // so they would otherwise stay frozen while everything else springs.
@@ -558,8 +559,13 @@ class DockDreamService : DreamService() {
         // only while the dream is still alive (R11-2).
         clockContainer.post { if (dreaming) syncBatteryViews() }
 
-        // Slideshow (the page starts it when it becomes visible)
+        // Slideshow (the page starts it when it becomes visible). The interval
+        // pref was never handed to the manager, so PhotosScreen's 30s/1m/5m
+        // choice was ignored and the built-in 60s default ran instead.
         slideshowManager.setEnabled(slideshowEnabled)
+        slideshowManager.setInterval(
+            prefs.getString("slideshow_interval", "60000")?.toLongOrNull() ?: 60000L
+        )
         if (slideshowEnabled) {
             loadPersistedPhotoUris()
         }
@@ -788,9 +794,11 @@ class DockDreamService : DreamService() {
             override in 0f..1f -> override
             else -> -1f
         }
-        // Battery-saver preset caps everything at 10% — including the
-        // "leave system default" case (checklist: "Cap brightness at 10%").
-        if (prefs.getBoolean("battery_saver_preset", true)) {
+        // Battery-saver preset caps the "leave system default" case at 10%
+        // (checklist: "Cap brightness at 10%"). It used to cap an explicit
+        // override too, so a 18% slider value showed as 10% and the night
+        // 6% barely differed from it — night dim looked like it did nothing.
+        if (prefs.getBoolean("battery_saver_preset", true) && override !in 0f..1f) {
             return minOf(if (base < 0f) 1f else base, 0.10f)
         }
         return base
@@ -811,8 +819,21 @@ class DockDreamService : DreamService() {
                 clockDisplay.dimmed =
                     prefs.getBoolean(getString(R.string.pref_key_oled_mode), false) || isNightDimActive()
             }
+            applyNightDimVisual()
             dimHandler.postDelayed(this, 60_000L)
         }
+    }
+
+    /**
+     * Night dim is a visible dimming of the clock too, not only of the screen
+     * brightness: `dimmed` in AnimatedClockView only touches the neon glow and
+     * the gradient highlight, so the bubble/plain/outline styles looked
+     * untouched at night. Fading the whole clock container covers every style
+     * (the date and battery readout live inside it as well).
+     */
+    private fun applyNightDimVisual() {
+        if (!::clockContainer.isInitialized) return
+        clockContainer.alpha = if (isNightDimActive()) 0.55f else 1f
     }
 
     private fun startDimScheduler() {
