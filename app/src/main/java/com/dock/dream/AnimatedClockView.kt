@@ -683,7 +683,9 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             bfWidths[i] = digitPaint.measureText(bfChars[i].toString()) * look.sx
             sumW += bfWidths[i]
         }
-        var gap = base * 0.06f
+        // R10-2: the spacing control is a percentage of the clock size, and
+        // these glyphs are laid out at `base`, so scale it the same way.
+        var gap = base * 0.06f + digitSpacingPx * (base / clockSize.coerceAtLeast(1f))
         var colonW = base * 0.35f
         var total = sumW + colonW + n * gap
         // wrap_content gives the view the box it asked for, but a parent with
@@ -723,12 +725,27 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         }
     }
 
+    /**
+     * The bundled face for a slot, given the weight control (R10-3). The
+     * bubble glyphs come from six display fonts with one cut each, so "bold"
+     * is the system's synthetic bold on top of that face — a real, visible
+     * stroke change in the preview, the hero and the dream alike. "light" has
+     * no lighter cut to ask for and stays on the face itself.
+     */
+    private fun bubbleFace(index: Int): Typeface {
+        val base = BubbleFaces.faces.getOrElse(index) { BubbleFaces.faces[0] }
+        return when (digitWeight) {
+            "bold" -> Typeface.create(base, Typeface.BOLD)
+            else -> base
+        }
+    }
+
     /** Draws one glyph centred on (cx, cy) with its own look, colour and alpha. */
     private fun drawBubbleGlyph(
         canvas: Canvas, ch: String, look: DigitLook, color: Int,
         cx: Float, cy: Float, base: Float, alpha: Int,
     ) {
-        digitPaint.typeface = BubbleFaces.faces[look.face]
+        digitPaint.typeface = bubbleFace(look.face)
         digitPaint.textSize = base * look.size
         digitPaint.strokeWidth = 0f
         digitPaint.color = color

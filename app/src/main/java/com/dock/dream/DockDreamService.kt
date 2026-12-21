@@ -171,6 +171,7 @@ class DockDreamService : DreamService() {
             applyClockPosition()
             applyClockCustomization()
             registerBatteryReceiver()
+            registerDebugShake()
             startPages()
         }
     }
@@ -185,6 +186,7 @@ class DockDreamService : DreamService() {
         applyClockCustomization()
         registerSensor()
         registerBatteryReceiver()
+        registerDebugShake()
         startDimScheduler()
         startPages()
     }
@@ -195,6 +197,7 @@ class DockDreamService : DreamService() {
         stopPages()
         unregisterSensor()
         unregisterBatteryReceiver()
+        unregisterDebugShake()
         stopDimScheduler()
     }
 
@@ -463,6 +466,8 @@ class DockDreamService : DreamService() {
             batteryStatus?.setTextColor(c)
             batteryIcon?.iconColor = c
         } catch (e: Exception) {}
+        // (the same colour is re-applied by syncBatteryViews once the page is
+        // attached, because this findViewById can still be null here)
 
         // Per-digit colours, shape, weight, spacing, style and gradient all
         // come from ClockFaceConfig now — the dream no longer configures the
@@ -496,38 +501,17 @@ class DockDreamService : DreamService() {
         val showDate = prefs.getBoolean(
             getString(R.string.pref_key_show_date), true
         )
-        val batteryEnabled = prefs.getBoolean(
-            getString(R.string.pref_key_battery_enabled), true
-        )
 
         // Date visibility (absent when the Clock page is excluded)
         if (::dateDisplay.isInitialized) {
             dateDisplay.visibility = if (showDate) View.VISIBLE else View.GONE
         }
 
-        // Battery visibility (icon + percentage travel together on the date row)
-        val batteryVisible = if (batteryEnabled) View.VISIBLE else View.GONE
-        batteryStatus?.visibility = batteryVisible
-        batteryIcon?.visibility = batteryVisible
-        if (batteryEnabled) {
-            val batteryPct = prefs.getInt(getString(R.string.pref_key_battery_font_size), 100)
-            batteryStatus?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                12f * batteryPct / 100f)
-            // Seed the current level: the receiver only fires on change, so a
-            // dream that starts on the clock would otherwise show no number
-            // until the battery actually moves.
-            val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-            if (level >= 0 && scale > 0) {
-                val pct = level * 100 / scale
-                batteryStatus?.text = "$pct%"
-                batteryIcon?.level = pct
-                batteryIcon?.charging =
-                    sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
-                        BatteryManager.BATTERY_STATUS_CHARGING
-            }
-        }
+        // Battery readout: the Clock page is only attached to the window once
+        // ViewPager2 lays out, so syncing here (before that) found no views at
+        // all and the row stayed GONE no matter what the setting said (R10-4).
+        // Post it on a view we already hold — that runs after the attach.
+        clockContainer.post { syncBatteryViews() }
 
         // Slideshow (the page starts it when it becomes visible)
         slideshowManager.setEnabled(slideshowEnabled)
@@ -543,6 +527,52 @@ class DockDreamService : DreamService() {
     // Battery receiver
     // ------------------------------------------------------------------
 
+    /**
+     * Everything the date row's battery readout needs: visibility, size,
+     * colour and the current level.
+     *
+     * Called from a post once the Clock page is attached — `findViewById` on
+     * the service finds nothing before ViewPager2 has laid its pages out, which
+     * is why the readout never appeared in the dream even with the setting on
+     * (R10-4) — and again on every battery change.
+     */
+    private fun syncBatteryViews(level: Int = -1, charging: Boolean = false) {
+        var pct = level
+        var isCharging = charging
+        if (pct < 0) {
+            // Sticky broadcast: the level right now, without waiting for a change.
+            val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lvl = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            pct = if (lvl >= 0 && scale > 0) lvl * 100 / scale else -1
+            isCharging =
+                sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+                    BatteryManager.BATTERY_STATUS_CHARGING
+        }
+
+        val enabled = prefs.getBoolean(getString(R.string.pref_key_battery_enabled), true)
+        val visibility = if (enabled) View.VISIBLE else View.GONE
+        val colorHex = prefs.getString(getString(R.string.pref_key_battery_color), null)
+            ?: ClockFaceConfig.styleColorHex(prefs)
+
+        batteryStatus?.let { status ->
+            status.visibility = visibility
+            val sizePct = prefs.getInt(getString(R.string.pref_key_battery_font_size), 100)
+            status.setTextSize(
+                android.util.TypedValue.COMPLEX_UNIT_SP,
+                12f * sizePct / 100f,
+            )
+            try { status.setTextColor(Color.parseColor(colorHex)) } catch (e: Exception) {}
+            if (pct >= 0) status.text = "$pct%"
+        }
+        batteryIcon?.let { icon ->
+            icon.visibility = visibility
+            try { icon.iconColor = Color.parseColor(colorHex) } catch (e: Exception) {}
+            if (pct >= 0) icon.level = pct
+            icon.charging = isCharging
+        }
+    }
+
     private fun registerBatteryReceiver() {
         unregisterBatteryReceiver()
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -552,11 +582,11 @@ class DockDreamService : DreamService() {
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
                 if (pct >= 0) {
-                    batteryStatus?.text = "$pct%"
-                    batteryIcon?.level = pct
-                    batteryIcon?.charging =
+                    syncBatteryViews(
+                        pct,
                         intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
-                            BatteryManager.BATTERY_STATUS_CHARGING
+                            BatteryManager.BATTERY_STATUS_CHARGING,
+                    )
                 }
             }
         }
@@ -567,6 +597,40 @@ class DockDreamService : DreamService() {
         batteryReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
             batteryReceiver = null
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Debug shake trigger (R10-6)
+    // ------------------------------------------------------------------
+
+    private var debugShakeReceiver: BroadcastReceiver? = null
+
+    /**
+     * `adb shell am broadcast -a com.dock.app.action.DEBUG_SHAKE` while
+     * dreaming runs the real shake animation, so the wobble can be verified
+     * (and screenshotted) without anyone having to shake the phone.
+     */
+    private fun registerDebugShake() {
+        if (debugShakeReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (::clockDisplay.isInitialized) clockDisplay.onShake(1f, 0.35f)
+            }
+        }
+        val filter = IntentFilter(DEBUG_SHAKE_ACTION)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        debugShakeReceiver = receiver
+    }
+
+    private fun unregisterDebugShake() {
+        debugShakeReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+            debugShakeReceiver = null
         }
     }
 
@@ -697,5 +761,6 @@ class DockDreamService : DreamService() {
     private companion object {
         const val KEY_LAST_PAGE = "dream_last_page"
         const val TAG = "DockDream"
+        const val DEBUG_SHAKE_ACTION = "com.dock.app.action.DEBUG_SHAKE"
     }
 }

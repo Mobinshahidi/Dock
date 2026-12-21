@@ -187,6 +187,16 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     private fun editActive(): Boolean = editAlways || editMode
 
+    init {
+        // R10-1: the first frame used to draw the widgets at whatever position
+        // they were added with, until applyPositions + the separation pass ran
+        // on the next loop — a visible "overflowed" flash that fixed itself.
+        // Start invisible and show once the first real layout has been applied
+        // (with a timed fallback so a view that never gets a size still shows).
+        alpha = 0f
+        postDelayed({ alpha = 1f }, 500L)
+    }
+
     // ------------------------------------------------------------------
     // Geometry
     // ------------------------------------------------------------------
@@ -337,7 +347,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         // widgets sitting on top of each other are separated here. Posted,
         // because the children's bounds only exist after the layout pass this
         // call just requested — reading them now would read the old positions.
-        post { resolveAllOverlaps() }
+        post {
+            resolveAllOverlaps()
+            // First real layout is on screen now: fade the canvas in (R10-1).
+            alpha = 1f
+        }
         invalidate()
     }
 
