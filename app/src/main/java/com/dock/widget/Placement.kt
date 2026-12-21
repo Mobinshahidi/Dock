@@ -28,9 +28,19 @@ data class NRect(var x: Float = 0f, var y: Float = 0f, var w: Float = 1f, var h:
  */
 object Placement {
 
+    /**
+     * Tolerance for "is this really an overlap": rects are stored with 4
+     * decimals and float addition of two 4-decimal values can land a hair
+     * past the edge it should touch (0.0369 + 0.3475 vs 0.3844), which used
+     * to trip resolve on a layout that was actually flush and move widgets
+     * that nobody touched. Half a pixel on a 1080 canvas.
+     */
+    private const val EPS = 0.0005f
+
     /** Strict intersection: two rects that merely touch are NOT overlapping. */
     fun intersects(a: NRect, b: NRect): Boolean =
-        a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y
+        a.x < b.right - EPS && a.right > b.x + EPS &&
+            a.y < b.bottom - EPS && a.bottom > b.y + EPS
 
     /**
      * Clamp into the canvas and enforce the minimum size. Deterministic and
