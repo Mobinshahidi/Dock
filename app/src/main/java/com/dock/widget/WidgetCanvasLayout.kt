@@ -314,7 +314,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         layoutRetries = 0
         val cw = canvasWf()
         val ch = canvasHf()
-        Log.d(TAG, "applyPositions: rail=${width}x$height children=$childCount slots=${manager.slotCount}")
         // Normalized minimums for this canvas: 60dp as a fraction of it.
         val minW = minPx / cw
         val minH = minPx / ch
@@ -421,7 +420,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        Log.d(TAG, "onSizeChanged: ${oldw}x$oldh -> ${w}x$h children=$childCount")
         applyPositions()
     }
 
@@ -454,18 +452,11 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         super.onLayout(changed, left, top, right, bottom)
         for (i in 0 until childCount) {
             val c = slotChild(i) ?: continue
-            val clp = c.layoutParams as? FrameLayout.LayoutParams
-            Log.d(
-                TAG,
-                "onLayout: child=$i lp=${clp?.width}x${clp?.height}@${clp?.leftMargin},${clp?.topMargin} " +
-                    "actual=${c.width}x${c.height} vis=${c.visibility} bound=${manager.isSlotBound(i)}",
-            )
             if (c.visibility != View.VISIBLE || !manager.isSlotBound(i)) continue
             if (c.width <= 0 || c.height <= 0) continue
             if (pushedW[i] != c.width || pushedH[i] != c.height) {
                 pushedW[i] = c.width
                 pushedH[i] = c.height
-                Log.d(TAG, "onLayout: push options slot=$i ${c.width}x${c.height}px")
                 manager.pushWidgetOptions(i)
             }
         }
