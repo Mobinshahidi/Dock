@@ -327,7 +327,10 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val rects = ArrayList<NRect?>()
         for (i in 0 until manager.slotCount) {
             val child = slotChild(i) ?: continue
-            if (!manager.isSlotBound(i)) {
+            // Hidden when unbound, or when the widget is scoped to the other
+            // orientation only: it must not show here, take room here or
+            // block a resize of the widgets that do show here.
+            if (!manager.isSlotBound(i) || !manager.slotAllowedHere(i)) {
                 child.visibility = GONE
                 continue
             }

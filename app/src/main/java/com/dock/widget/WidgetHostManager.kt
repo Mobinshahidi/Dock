@@ -190,6 +190,9 @@ class WidgetHostManager private constructor(
     fun setWidgetScope(slot: Int, scope: String) {
         widgetPrefs().edit().putString(scopeKey(slot), scope).apply()
         applyScopeAlphas()
+        // The canvas hides out-of-scope widgets (and gives their room back),
+        // so re-derive the layout as soon as the scope changes.
+        recomputeSlots()
     }
 
     private fun scopeAllows(slot: Int, isLandscape: Boolean): Boolean =
@@ -200,18 +203,18 @@ class WidgetHostManager private constructor(
         }
 
     /**
-     * Out-of-scope widgets stay visible but dimmed while designing (so a
-     * widget can never silently disappear from the editor) and are fully
-     * hidden in the screensaver.
+     * True when the slot's widget is allowed in the orientation currently
+     * being designed (Edit dock) or shown (screensaver). An out-of-scope
+     * widget is not drawn at all and does not take part in the layout: while
+     * it was left dimmed in the editor its box still blocked resizing of the
+     * widgets that do show in this orientation.
      */
+    fun slotAllowedHere(slot: Int): Boolean = scopeAllows(slot, currentIsLandscape)
+
     private fun applyScopeAlphas() {
         for (i in 0 until slotCount) {
             val view = hostViews[i] ?: continue
-            view.alpha = when {
-                scopeAllows(i, currentIsLandscape) -> 1f
-                editingSurface -> 0.35f
-                else -> 0f
-            }
+            view.alpha = if (scopeAllows(i, currentIsLandscape)) 1f else 0f
         }
     }
 
