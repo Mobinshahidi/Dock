@@ -171,7 +171,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Page $displayNum · Widgets", style = DockType.headlineLg, color = Dock.Ink)
                     Text(
-                        "$bound of 3 widgets bound · Display-only when locked",
+                        "$bound of ${WidgetSlots.MAX_SLOTS} widgets bound · Display-only when locked",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
@@ -273,7 +273,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
 
             // ---- Slots ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelCaps("Widget slots (max 3)")
+                LabelCaps("Widget slots (max ${WidgetSlots.MAX_SLOTS})")
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     slots.forEachIndexed { index, view ->
                         if (view.slot.provider == null) {
@@ -675,7 +675,7 @@ private fun loadIcon(
 
 private fun loadSlots(ctx: android.content.Context, pageNum: Int): List<SlotView> {
     val pm = ctx.packageManager
-    return (0 until 3).map { index ->
+    return (0 until WidgetSlots.MAX_SLOTS).map { index ->
         val slot = WidgetSlots.read(ctx, pageNum, index)
         val info = if (slot.appWidgetId != -1) {
             WidgetSlots.providerInfo(ctx, slot.appWidgetId)

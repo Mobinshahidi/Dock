@@ -406,8 +406,8 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     // Widget size options: pushed from onLayout, with the slot's REAL size
     // ---------------------------------------------------------------
 
-    private val pushedW = IntArray(3)
-    private val pushedH = IntArray(3)
+    private val pushedW = IntArray(4)
+    private val pushedH = IntArray(4)
 
     /** A slot was (re)bound: force the next layout pass to push its options. */
     fun onSlotBindingChanged(slot: Int) {

@@ -763,7 +763,13 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         var x = (width - total) / 2f
         for (i in 0 until n) {
             val slot = bfSlots[i]
-            val color = if (perDigit && cols != null) cols[slot] else clockColor
+            // Colour index differs from the look slot: colours are
+            // [h1, h2, colon, m1, m2] (5 entries) while the looks are
+            // [h1, h2, m1, m2] (4 entries, no colon). Minute digit i uses
+            // look slot 2+i but colour index 3+i — using the look slot
+            // painted the first minute digit with the colon colour.
+            val colorIdx = if (i < hourDigits) slot else slot + 1
+            val color = if (perDigit && cols != null) cols[colorIdx] else clockColor
             val look = bfLooks[slot]
             // R10-6/R11-3: every glyph gets its own spring phase AND its own
             // amplitude, both derived from its position in the run — without
