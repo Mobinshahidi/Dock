@@ -44,7 +44,7 @@ class WidgetHostManager private constructor(
     companion object {
         private const val TAG = "WidgetHostManager"
         private const val HOST_ID = 0xD0CC // "Dock"
-        private const val MAX_SLOTS = 4
+        private const val MAX_SLOTS = 3
         private const val PREFS_NAME = "dock_widget_prefs"
         private const val PREFS_KEY_SLOT_COUNT = "widget_slot_count"
         private const val PREFS_KEY_SLOT_PREFIX = "widget_slot_"
@@ -261,7 +261,7 @@ class WidgetHostManager private constructor(
      */
     fun pageHasWidget(context: Context, pageNum: Int, isLandscape: Boolean): Boolean {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        for (i in 0 until MAX_SLOTS) {
+        for (i in 0 until 3) {
             val base = if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$i" else "page${pageNum}_slot$i"
             if (p.getString("${base}_provider", null) == null) continue
             val scope = p.getString(
@@ -747,9 +747,7 @@ class WidgetHostManager private constructor(
 
     private fun loadPersistedState() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        // The redesign always runs the full rail (4 slots now); the old
-        // slot-count setting is kept only for compatibility.
-        slotCount = MAX_SLOTS
+        slotCount = prefs.getInt(PREFS_KEY_SLOT_COUNT, 1).coerceIn(1, MAX_SLOTS)
         isEnabled = prefs.getBoolean(PREFS_KEY_ENABLED, true)
     }
 

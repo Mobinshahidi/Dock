@@ -19,9 +19,6 @@ import com.dock.widget.WidgetHostManager
 object WidgetSlots {
     private const val PREFS_NAME = "dock_widget_prefs"
 
-    /** Slots per widget page (matches WidgetHostManager's rail). */
-    const val MAX_SLOTS = 4
-
     data class Slot(val provider: ComponentName?, val appWidgetId: Int, val size: String)
 
     private fun prefs(context: Context): SharedPreferences =
@@ -107,7 +104,7 @@ object WidgetSlots {
     }
 
     fun boundCount(context: Context, pageNum: Int): Int =
-        (0 until MAX_SLOTS).count { read(context, pageNum, it).provider != null }
+        (0 until 3).count { read(context, pageNum, it).provider != null }
 
     fun allocateId(context: Context): Int =
         WidgetHostManager.getInstance(context).allocateId()
@@ -142,13 +139,13 @@ object WidgetSlots {
         val p = prefs(context)
         val count = p.getInt("widget_slot_count", 1)
         val enabled = p.getBoolean("widgets_enabled", true)
-        if (count == MAX_SLOTS && enabled) return
+        if (count == 3 && enabled) return
         p.edit()
-            .putInt("widget_slot_count", MAX_SLOTS)
+            .putInt("widget_slot_count", 3)
             .putBoolean("widgets_enabled", true)
             .apply()
         val manager = WidgetHostManager.getInstance(context)
-        if (count != MAX_SLOTS) manager.setSlotCount(MAX_SLOTS)
+        if (count != 3) manager.setSlotCount(3)
         if (!enabled) manager.setEnabled(true)
     }
 }

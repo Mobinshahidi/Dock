@@ -126,7 +126,7 @@ fun buildSequence(context: Context): List<PageSpec> {
                 val bound = WidgetSlots.boundCount(context, PagesPrefs.pageNumOf(id))
                 PageSpec(
                     id, PageSpec.Kind.WIDGETS, widgetNum, true,
-                    if (bound == 0) "Empty" else "$bound/${WidgetSlots.MAX_SLOTS} widgets",
+                    if (bound == 0) "Empty" else "$bound/3 widgets",
                 )
             } else null
         }

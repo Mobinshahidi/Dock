@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,12 +83,6 @@ fun PhotosScreen(nav: NavController) {
     var enabled by remember(resumeTick) { mutableStateOf(prefs.getBoolean("slideshow_enabled", true)) }
     var interval by remember(resumeTick) {
         mutableStateOf(prefs.getString("slideshow_interval", "60000") ?: "60000")
-    }
-    var clockOn by remember(resumeTick) {
-        mutableStateOf(prefs.getBoolean("photos_clock_enabled", true))
-    }
-    var clockPos by remember(resumeTick) {
-        mutableStateOf(prefs.getString("photos_clock_pos", "bottom-center") ?: "bottom-center")
     }
     var uris by remember(resumeTick) {
         val raw = prefs.getString("slideshow_photo_uris", "") ?: ""
@@ -232,96 +225,6 @@ fun PhotosScreen(nav: NavController) {
                                 style = DockType.labelMd,
                                 color = if (active) Dock.OnAccent else Dock.Mid,
                             )
-                        }
-                    }
-                }
-            }
-
-            // ---- Clock on photos ----
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    LabelCaps("Clock on photos")
-                    Text(
-                        if (!clockOn || clockPos == "off") "Off"
-                        else clockPos.replace('-', ' ').replaceFirstChar { it.uppercase() },
-                        style = DockType.bodySm,
-                        color = Dock.AccentInk,
-                    )
-                }
-                SectionPanel {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text("Show clock", style = DockType.titleMd, color = Dock.Ink)
-                            Text(
-                                "A small clock over the photo slideshow",
-                                style = DockType.bodySm,
-                                color = Dock.Mid,
-                            )
-                        }
-                        DockSwitch(on = clockOn) { value ->
-                            clockOn = value
-                            prefs.edit().putBoolean("photos_clock_enabled", value).apply()
-                            snackbar = if (value) "Clock on photos enabled" else "Clock on photos disabled"
-                        }
-                    }
-                }
-                listOf("top" to "Top", "bottom" to "Bottom").forEach { (rowKey, rowLabel) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            rowLabel,
-                            style = DockType.bodySm,
-                            color = Dock.Mid,
-                            modifier = Modifier.width(56.dp),
-                        )
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf("left" to "Left", "center" to "Center", "right" to "Right").forEach { (hKey, hLabel) ->
-                                val id = "$rowKey-$hKey"
-                                val active = clockOn && clockPos == id
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 40.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (active) Dock.Accent else Dock.Sunk)
-                                        .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
-                                        .clickable {
-                                            clockOn = true
-                                            clockPos = id
-                                            prefs.edit()
-                                                .putBoolean("photos_clock_enabled", true)
-                                                .putString("photos_clock_pos", id)
-                                                .apply()
-                                            snackbar = "Clock: $rowLabel $hLabel".lowercase()
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        hLabel,
-                                        style = DockType.labelMd,
-                                        color = if (active) Dock.OnAccent else Dock.Mid,
-                                    )
-                                }
-                            }
                         }
                     }
                 }

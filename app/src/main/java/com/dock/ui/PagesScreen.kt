@@ -93,7 +93,7 @@ fun PagesScreen(nav: NavController) {
     fun removeWidgetPage(id: String) {
         val order = PagesPrefs.order(prefs).filterNot { it == id }
         PagesPrefs.saveOrder(prefs, order)
-        (0 until WidgetSlots.MAX_SLOTS).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(id), it) }
+        (0 until 3).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(id), it) }
         refresh()
         toast("Widget page removed")
     }
@@ -117,7 +117,7 @@ fun PagesScreen(nav: NavController) {
             val ids = toRemove.map { it.id }.toSet()
             persistOrder(PagesPrefs.order(prefs).filterNot { it in ids })
             toRemove.forEach { page ->
-                (0 until WidgetSlots.MAX_SLOTS).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(page.id), it) }
+                (0 until 3).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(page.id), it) }
             }
             toast("$target widget page${if (target > 1) "s" else ""}")
         }
