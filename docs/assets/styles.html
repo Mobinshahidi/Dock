@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: 2048px 680px; margin: 0; }
+  html, body {
+    margin: 0; padding: 0; width: 2048px; height: 680px;
+    background: #141413; overflow: hidden;
+    font-family: "Noto Sans", "Cantarell", system-ui, -apple-system, sans-serif;
+    color: #ece9e2;
+  }
+  .stage { position: relative; width: 2048px; height: 680px; }
+  .head { position: absolute; left: 112px; top: 54px; display: flex; align-items: baseline; gap: 26px; }
+  .head h2 { margin: 0; font-size: 54px; font-weight: 800; letter-spacing: -.03em; }
+  .head span { font-size: 22px; font-weight: 700; letter-spacing: .16em; color: #d57455; text-transform: uppercase; }
+  .row { position: absolute; left: 0; right: 0; top: 148px; display: flex; justify-content: center; gap: 30px; }
+  .card { width: 244px; }
+  .phone {
+    box-sizing: border-box; width: 244px; height: 470px; padding: 7px;
+    border-radius: 38px; border: 2px solid #5a574f; background: #0b0b0a;
+  }
+  .phone img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 31px; }
+  .name { margin-top: 16px; text-align: center; font-size: 24px; font-weight: 700; color: #c3c2b7; letter-spacing: .02em; }
+  .name i { font-style: normal; color: #85827a; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="head"><span>Six styles</span><h2>Every mood, one clock</h2></div>
+  <div class="row">
+    <div class="card"><div class="phone"><img src="screens/clock.png" alt="Bubble"></div><div class="name">Bubble</div></div>
+    <div class="card"><div class="phone"><img src="screens/style-default.png" alt="Default"></div><div class="name">Default</div></div>
+    <div class="card"><div class="phone"><img src="screens/style-mono.png" alt="Mono"></div><div class="name">Mono</div></div>
+    <div class="card"><div class="phone"><img src="screens/style-neon.png" alt="Neon"></div><div class="name">Neon</div></div>
+    <div class="card"><div class="phone"><img src="screens/style-gradient.png" alt="Gradient"></div><div class="name">Gradient</div></div>
+    <div class="card"><div class="phone"><img src="screens/style-outline.png" alt="Outline"></div><div class="name">Outline</div></div>
+  </div>
+</div>
+</body>
+</html>
