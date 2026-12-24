@@ -314,7 +314,10 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         var bestZ = Float.NEGATIVE_INFINITY
         for (i in 0 until childCount) {
             val c = getChildAt(i) ?: continue
-            if (c.visibility == View.GONE) continue
+            // Only live children take hits: an unbound / out-of-scope slot
+            // container is invisible but can still carry stale full-canvas
+            // bounds and swallow every tap meant for the item beneath it.
+            if (!participates(c)) continue
             if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) {
                 // Children are drawn in Z order, so hit-test the same way:
                 // whatever is on top wins, not the lowest child index.
@@ -988,7 +991,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                Log.d(TAG, "interceptDown x=${ev.x} y=${ev.y} edit=${editActive()}")
                 downX = ev.x
                 downY = ev.y
                 // A tap on the widget that is already selected belongs to that
@@ -1039,7 +1041,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                Log.d(TAG, "touchDown x=${ev.x} y=${ev.y} edit=${editActive()} children=$childCount w=$width h=$height")
                 downX = ev.x
                 downY = ev.y
                 pendingChild = -1
@@ -1066,7 +1067,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                                     }
                                 )
                             if (selectable) pendingChild = idx else pendingEmpty = true
-                            Log.d(TAG, "downSlot idx=$idx selectable=$selectable pending=$pendingChild empty=$pendingEmpty")
                         }
                     }
                 }
@@ -1090,7 +1090,6 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             }
 
             MotionEvent.ACTION_UP -> {
-                Log.d(TAG, "touchUp pending=$pendingChild move=${moveChild != null} resize=${resizeChild != null} empty=$pendingEmpty")
                 val wasResize = resizeChild != null
                 val wasMove = moveChild != null
                 val movedChild = moveChild

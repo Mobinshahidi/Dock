@@ -817,8 +817,13 @@ class WidgetHostManager private constructor(
                 if (editingSurface) " (editing surface)" else "",
         )
         b.rail.visibility = View.VISIBLE
+        // Only BOUND slots go visible: an unbound container left VISIBLE has
+        // never been positioned (applyPositions skips GONE children), so it
+        // keeps MATCH_PARENT bounds and its empty view swallows every tap on
+        // the canvas (slotAt returns it, nothing is selectable).
         for (i in 0 until slotCount) {
-            b.slotViews[i]?.visibility = View.VISIBLE
+            val bound = b.hostViews.getOrNull(i) != null
+            b.slotViews[i]?.visibility = if (bound) View.VISIBLE else View.GONE
         }
     }
 
