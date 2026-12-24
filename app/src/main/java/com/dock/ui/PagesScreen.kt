@@ -50,9 +50,13 @@ private data class Confirm(
 )
 
 /**
- * Pages — swipe master switch, widget page count, the live sequence list
- * (reorder / include / remove), landing-page selector and the swipe-order
- * preview. Byte-for-byte from the Stitch screen "Pages".
+ * Pages — swipe master switch, total page count (1–4, the Main page
+ * included), the live sequence list (reorder / remove), landing-page
+ * selector and the swipe-order preview.
+ *
+ * The Main page is always there and always first: it cannot be removed,
+ * excluded or moved, so its row is locked. Widget pages are added and
+ * dropped from the end (w4, then w3, then w2).
  */
 @Composable
 fun PagesScreen(nav: NavController) {
@@ -82,7 +86,7 @@ fun PagesScreen(nav: NavController) {
         snackbar = msg
     }
 
-    val activeCount = sequence.count { it.enabled }
+    val totalPages = sequence.size
     val widgetCount = sequence.count { it.kind == PageSpec.Kind.WIDGETS }
 
     fun persistOrder(newOrder: List<String>) {
@@ -98,36 +102,42 @@ fun PagesScreen(nav: NavController) {
         toast("Widget page removed")
     }
 
+    /** Total pages 1–4: raising adds w2..w4, lowering drops them from the end. */
     fun changeCount(target: Int) {
-        if (target > widgetCount) {
-            val order = PagesPrefs.order(prefs).toMutableList()
+        if (target == totalPages) return
+        val order = PagesPrefs.order(prefs).toMutableList()
+        if (target > totalPages) {
             val used = order.filter { it.startsWith("w") }.toMutableSet()
-            while (order.count { it.startsWith("w") } < target) {
-                val next = (1..4).firstOrNull { "w$it" !in used } ?: break
+            while (order.size < target) {
+                val next = (2..4).firstOrNull { "w$it" !in used } ?: break
                 used.add("w$next")
                 order.add("w$next")
             }
             persistOrder(order)
-            toast("$target widget pages")
+            toast("$target page${if (target > 1) "s" else ""}")
             return
         }
-        // Lowering: drop widget pages with display number > target.
-        val toRemove = sequence.filter { it.kind == PageSpec.Kind.WIDGETS && it.displayNum > target }
+        // Lowering: the widget page with the highest number goes first.
+        val toRemove = order.filter { it.startsWith("w") }
+            .sortedByDescending { PagesPrefs.pageNumOf(it) }
+            .take(totalPages - target)
         fun doLower() {
-            val ids = toRemove.map { it.id }.toSet()
-            persistOrder(PagesPrefs.order(prefs).filterNot { it in ids })
-            toRemove.forEach { page ->
-                (0 until 4).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(page.id), it) }
+            persistOrder(order.filterNot { it in toRemove })
+            toRemove.forEach { id ->
+                (0 until 4).forEach { WidgetSlots.clear(ctx, PagesPrefs.pageNumOf(id), it) }
             }
-            toast("$target widget page${if (target > 1) "s" else ""}")
+            toast("$target page${if (target > 1) "s" else ""}")
         }
-        val firstBound = toRemove.firstOrNull { !it.summary.startsWith("Empty") }
+        val firstBound = toRemove.firstOrNull {
+            WidgetSlots.boundCount(ctx, PagesPrefs.pageNumOf(it)) > 0
+        }
         if (firstBound != null) {
-            val bound = firstBound.summary.substringBefore("/").toIntOrNull() ?: 0
+            val num = PagesPrefs.pageNumOf(firstBound)
+            val bound = WidgetSlots.boundCount(ctx, num)
             confirm = Confirm(
-                title = "Remove widgets from Page ${firstBound.displayNum}?",
-                body = "Lowering widget pages to $target will remove $bound widget" +
-                    (if (bound > 1) "s" else "") + " on Page ${firstBound.displayNum}.",
+                title = "Remove widgets from Page $num?",
+                body = "Lowering to $target page${if (target > 1) "s" else ""} removes " +
+                    "$bound widget${if (bound > 1) "s" else ""} on Page $num.",
                 onConfirm = ::doLower,
             )
         } else {
@@ -151,7 +161,7 @@ fun PagesScreen(nav: NavController) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Pages", style = DockType.headlineLg, color = Dock.Ink)
                     Text(
-                        "Build your dock — choose how many pages, then add widgets to each.",
+                        "One Main page with the clock and widgets, plus optional widget-only pages.",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
@@ -188,15 +198,16 @@ fun PagesScreen(nav: NavController) {
                 }
             }
 
-            // ---- Widget page count ----
+            // ---- Total page count (Main + widget pages, 1–4) ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    LabelCaps("Widget pages")
+                    LabelCaps("Pages")
                     Text(
-                        "$widgetCount widget page${if (widgetCount > 1) "s" else ""}",
+                        "$totalPages of 4 · $widgetCount widget page" +
+                            if (widgetCount == 1) "" else "s",
                         style = DockType.bodySm,
                         color = Dock.AccentInk,
                     )
@@ -210,7 +221,7 @@ fun PagesScreen(nav: NavController) {
                         .padding(4.dp),
                 ) {
                     (1..4).forEach { n ->
-                        val selected = n == widgetCount
+                        val selected = n == totalPages
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -228,6 +239,12 @@ fun PagesScreen(nav: NavController) {
                         }
                     }
                 }
+                Text(
+                    "1 is the Main page only. Extra pages hold widgets and are added or " +
+                        "removed from the end.",
+                    style = DockType.bodySm,
+                    color = Dock.Mid,
+                )
             }
 
             if (swipe) {
@@ -239,72 +256,68 @@ fun PagesScreen(nav: NavController) {
                     ) {
                         LabelCaps("Page sequence")
                         Text(
-                            "$activeCount page${if (activeCount > 1) "s" else ""} in order",
+                            "$totalPages page${if (totalPages > 1) "s" else ""} in order",
                             style = DockType.bodySm,
                             color = Dock.Mid,
                         )
                     }
                     sequence.forEachIndexed { index, page ->
-                        SequenceCard(
-                            page = page,
-                            index = index,
-                            total = sequence.size,
-                            onMove = { dir ->
-                                val order = PagesPrefs.order(prefs).toMutableList()
-                                val a = order.indexOf(page.id)
-                                val b = a + dir
-                                if (a in order.indices && b in order.indices) {
-                                    val tmp = order[a]
-                                    order[a] = order[b]
-                                    order[b] = tmp
-                                    persistOrder(order)
-                                    toast("Page order updated")
-                                }
-                            },
-                            onRemove = {
-                                if (sequence.count { it.enabled } <= 1) {
-                                    toast("Cannot remove the last remaining page")
-                                } else if (widgetCount <= 1) {
-                                    toast("At least 1 widget page is required")
-                                } else {
-                                    val bound = page.summary.substringBefore("/").toIntOrNull() ?: 0
-                                    confirm = Confirm(
-                                        title = "Remove ${page.name}?",
-                                        body = if (bound > 0) {
-                                            "This page has $bound bound widget${if (bound > 1) "s" else ""}. " +
-                                                "Removing it clears those bindings."
-                                        } else {
-                                            "Remove this empty widget page from your dock sequence?"
-                                        },
-                                        onConfirm = { removeWidgetPage(page.id) },
-                                    )
-                                }
-                            },
-                            onToggleInclude = { value ->
-                                if (!value && activeCount <= 1) {
-                                    toast("At least one page must stay enabled")
-                                } else {
-                                    val key = if (page.kind == PageSpec.Kind.CLOCK) {
-                                        PagesPrefs.KEY_CLOCK_ON
-                                    } else {
-                                        PagesPrefs.KEY_PHOTOS_ON
+                        if (page.kind == PageSpec.Kind.MAIN) {
+                            // Locked: the Main page cannot be moved, removed
+                            // or excluded — it is page 1 by definition.
+                            MainSequenceCard(
+                                summary = page.summary,
+                                onOpen = { nav.navigate("page_detail/${page.id}") },
+                            )
+                        } else {
+                            SequenceCard(
+                                page = page,
+                                index = index,
+                                total = sequence.size,
+                                canMoveUp = index > 1,
+                                canMoveDown = index < sequence.size - 1,
+                                onMove = { dir ->
+                                    val order = PagesPrefs.order(prefs).toMutableList()
+                                    val a = order.indexOf(page.id)
+                                    val b = a + dir
+                                    if (a in order.indices && b in order.indices &&
+                                        order[b] != PagesPrefs.ID_MAIN
+                                    ) {
+                                        val tmp = order[a]
+                                        order[a] = order[b]
+                                        order[b] = tmp
+                                        persistOrder(order)
+                                        toast("Page order updated")
                                     }
-                                    prefs.edit().putBoolean(key, value).apply()
-                                    refresh()
-                                    toast(page.name + (if (value) " included" else " excluded"))
-                                }
-                            },
-                            onOpen = if (page.kind == PageSpec.Kind.WIDGETS && widgetCount > 1) {
-                                { nav.navigate("page_detail/${page.id}") }
-                            } else {
-                                null
-                            },
-                        )
+                                },
+                                onRemove = {
+                                    val bound = WidgetSlots.boundCount(
+                                        ctx, PagesPrefs.pageNumOf(page.id),
+                                    )
+                                    if (bound > 0) {
+                                        confirm = Confirm(
+                                            title = "Remove ${page.name}?",
+                                            body = "This page has $bound bound widget" +
+                                                (if (bound > 1) "s" else "") +
+                                                ". Removing it clears those bindings.",
+                                            onConfirm = { removeWidgetPage(page.id) },
+                                        )
+                                    } else {
+                                        removeWidgetPage(page.id)
+                                    }
+                                },
+                                onOpen = if (widgetCount > 1) {
+                                    { nav.navigate("page_detail/${page.id}") }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
 
                 // ---- Live swipe order ----
-                PreviewStrip(sequence.filter { it.enabled })
+                PreviewStrip(sequence)
             }
 
             // ---- Main screen — selectable whether or not swipe is on (R5-2) ----
@@ -379,7 +392,7 @@ fun PagesScreen(nav: NavController) {
     }
 }
 
-/** Panel card wrapper (border rule, radius12). */
+/** Panel card wrapper (border rule, radius 12). */
 @Composable
 private fun SectionCard(content: @Composable () -> Unit) {
     Column(
@@ -394,32 +407,80 @@ private fun SectionCard(content: @Composable () -> Unit) {
     }
 }
 
+/** The locked Main page row: no move buttons, no remove, opens Page Detail. */
 @Composable
-private fun SequenceCard(
-    page: PageSpec,
-    index: Int,
-    total: Int,
-    onMove: (Int) -> Unit,
-    onRemove: () -> Unit,
-    onToggleInclude: (Boolean) -> Unit,
-    onOpen: (() -> Unit)?,
-    ) {
-    val isWidget = page.kind == PageSpec.Kind.WIDGETS
+private fun MainSequenceCard(summary: String, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(Card12)
             .background(Dock.Panel)
             .border(1.dp, Dock.Rule, Card12)
-            .alpha(if (page.enabled) 1f else 0.6f)
+            .clickable(onClick = onOpen)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Move up / down
+        SymbolsIcon("schedule", size = 18.dp, color = Dock.AccentInk)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Main page", style = DockType.titleMd, color = Dock.Ink, maxLines = 1)
+                LockPill()
+            }
+            Text(
+                "$summary · Tap to edit its widgets",
+                style = DockType.bodySm,
+                color = Dock.Mid,
+            )
+        }
+        SymbolsIcon("chevron_right", size = 18.dp, color = Dock.Mid)
+    }
+}
+
+@Composable
+private fun LockPill() {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Dock.Sunk)
+            .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Text("Page 1", style = DockType.labelMd, color = Dock.Mid)
+    }
+}
+
+@Composable
+private fun SequenceCard(
+    page: PageSpec,
+    index: Int,
+    total: Int,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMove: (Int) -> Unit,
+    onRemove: () -> Unit,
+    onOpen: (() -> Unit)?,
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Card12)
+            .background(Dock.Panel)
+            .border(1.dp, Dock.Rule, Card12)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Move up / down (never past the locked Main page at index 0)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MoveButton("arrow_upward", disabled = index == 0) { onMove(-1) }
-            MoveButton("arrow_downward", disabled = index == total - 1) { onMove(1) }
+            MoveButton("arrow_upward", disabled = !canMoveUp) { onMove(-1) }
+            MoveButton("arrow_downward", disabled = !canMoveDown) { onMove(1) }
         }
 
         // Title + summary. With a single widget page the edit entry point
@@ -428,7 +489,7 @@ private fun SequenceCard(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (isWidget && onOpen != null) Modifier.clickable(onClick = onOpen)
+                    if (onOpen != null) Modifier.clickable(onClick = onOpen)
                     else Modifier
                 ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -437,11 +498,7 @@ private fun SequenceCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SymbolsIcon(
-                    page.icon,
-                    size = 18.dp,
-                    color = if (!isWidget && !page.enabled) Dock.Mid else Dock.AccentInk,
-                )
+                SymbolsIcon(page.icon, size = 18.dp, color = Dock.AccentInk)
                 Text(
                     page.name,
                     style = DockType.titleMd,
@@ -450,27 +507,23 @@ private fun SequenceCard(
                 )
             }
             Text(
-                if (isWidget && onOpen != null) "${page.summary} · Tap to edit" else page.summary,
+                if (onOpen != null) "${page.summary} · Tap to edit" else page.summary,
                 style = DockType.bodySm,
-                color = if (isWidget && page.summary == "Empty") Dock.AccentInk else Dock.Mid,
+                color = if (page.summary == "Empty") Dock.AccentInk else Dock.Mid,
             )
         }
 
-        // Right control
-        if (isWidget) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Dock.Sunk)
-                    .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
-            ) {
-                SymbolsIcon("close", size = 18.dp, color = Dock.Mid)
-            }
-        } else {
-            DockSwitch(on = page.enabled, onCheckedChange = onToggleInclude)
+        // Right control: remove the page (never the Main page)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Dock.Sunk)
+                .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center,
+        ) {
+            SymbolsIcon("close", size = 18.dp, color = Dock.Mid)
         }
     }
 }
@@ -493,7 +546,7 @@ private fun MoveButton(icon: String, disabled: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PreviewStrip(active: List<PageSpec>) {
+private fun PreviewStrip(pages: List<PageSpec>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LabelCaps("Live swipe order")
         Column(
@@ -510,10 +563,12 @@ private fun PreviewStrip(active: List<PageSpec>) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                active.forEachIndexed { idx, page ->
-                    val shortName = if (page.kind == PageSpec.Kind.WIDGETS) {
-                        "Widgets ${page.displayNum}"
-                    } else page.name
+                pages.forEachIndexed { idx, page ->
+                    val shortName = when {
+                        page.kind == PageSpec.Kind.MAIN -> "Main"
+                        page.kind == PageSpec.Kind.WIDGETS -> "Widgets ${page.displayNum}"
+                        else -> page.name
+                    }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -538,7 +593,7 @@ private fun PreviewStrip(active: List<PageSpec>) {
                             color = if (idx == 0) Dock.AccentInk else Dock.Mid,
                         )
                     }
-                    if (idx < active.size - 1) {
+                    if (idx < pages.size - 1) {
                         Text("→", style = DockType.bodySm, color = Dock.Mid)
                     }
                 }
@@ -548,7 +603,7 @@ private fun PreviewStrip(active: List<PageSpec>) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                active.forEachIndexed { idx, _ ->
+                pages.forEachIndexed { idx, _ ->
                     Box(
                         Modifier
                             .size(width = if (idx == 0) 24.dp else 4.dp, height = 4.dp)

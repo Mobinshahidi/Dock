@@ -64,7 +64,7 @@ fun AppNavHost(initialRoute: String? = null) {
             route = "page_detail/{id}",
             arguments = listOf(navArgument("id") { type = NavType.StringType }),
         ) { entry ->
-            PageDetailScreen(pageId = entry.arguments?.getString("id") ?: "w1", nav = nav)
+            PageDetailScreen(pageId = entry.arguments?.getString("id") ?: "main", nav = nav)
         }
         composable("editor") {
             EditorScreen(nav)

@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.preference.PreferenceManager
 import com.dock.R
+import java.util.Locale
 
 /**
  * WidgetHostManager — manages AppWidgetHost with 1–4 slots.
@@ -521,7 +522,14 @@ class WidgetHostManager private constructor(
     // ------------------------------------------------------------------
 
     private fun createSlotViews(b: Binding) {
-        b.rail.removeAllViews()
+        // Drop only our own slot containers. The Main page's canvas also
+        // carries the clock/date/battery item views as children, and the old
+        // removeAllViews() deleted them with the slots — the page came back
+        // clock-less after any rebind.
+        for (i in 0 until MAX_SLOTS) {
+            b.slotViews[i]?.let { b.rail.removeView(it) }
+            b.slotViews[i] = null
+        }
 
         // The canvas positions slots from persisted normalized rects —
         // no row orientation, no fixed rail height, no weight layout.
@@ -531,7 +539,6 @@ class WidgetHostManager private constructor(
             b.rail.addView(slotContainer)
             b.slotViews[i] = slotContainer
         }
-        for (i in slotCount until MAX_SLOTS) b.slotViews[i] = null
         recomputeSlots(b)
     }
 
@@ -717,11 +724,59 @@ class WidgetHostManager private constructor(
             .apply()
     }
 
+    // ------------------------------------------------------------------
+    // Static item rects (the Main page's clock / date / battery)
+    // ------------------------------------------------------------------
+
+    /**
+     * Rect key for a static item: the item's own base plus the orientation
+     * suffix, exactly like `slot_rect_*`. Item rects always live in the
+     * default prefs — the Main page IS page 1.
+     */
+    private fun itemKeyOf(b: Binding?, key: String): String = key + suffixOf(b)
+
+    private fun itemPrefs(): SharedPreferences =
+        PreferenceManager.getDefaultSharedPreferences(context)
+
+    /** [readSlotRect] for a static item of one rail. */
+    fun readItemRectFor(rail: ViewGroup, key: String): FloatArray? =
+        readItemRect(bindingOf(rail), key)
+
+    private fun readItemRect(b: Binding?, key: String): FloatArray? {
+        val raw = itemPrefs().getString(itemKeyOf(b, key), null) ?: return null
+        val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
+        if (parts.size != 4) return null
+        val r = Placement.sanitize(NRect(parts[0], parts[1], parts[2], parts[3]), MIN_N, MIN_N)
+        return floatArrayOf(r.x, r.y, r.w, r.h)
+    }
+
+    /** [persistSlotRect] for a static item of one rail. */
+    fun persistItemRectFor(
+        rail: ViewGroup, key: String,
+        x: Float, y: Float, w: Float, h: Float,
+    ) = persistItemRect(bindingOf(rail), key, x, y, w, h)
+
+    private fun persistItemRect(
+        b: Binding?, key: String,
+        x: Float, y: Float, w: Float, h: Float,
+    ) {
+        val r = Placement.sanitize(NRect(x, y, w, h), MIN_N, MIN_N)
+        // Locale.ROOT: this string is read back with toFloatOrNull, and the
+        // device locale is Persian — default-locale formatting can emit
+        // digits the parser rejects, which silently resets the layout.
+        itemPrefs().edit()
+            .putString(
+                itemKeyOf(b, key),
+                "%.4f,%.4f,%.4f,%.4f".format(Locale.ROOT, r.x, r.y, r.w, r.h),
+            )
+            .apply()
+    }
+
     /** Whether widgets are allowed in the current orientation. */
     private fun showRail(b: Binding) {
-        // The rail is always visible now: per-widget scope decides which
-        // widgets render in each orientation (R6-2 / R6-3), so a global
-        // toggle can no longer blank the whole page.
+        // The rail is always visible: per-widget scope decides which widgets
+        // render in each orientation (R6-2 / R6-3), so a global toggle can
+        // no longer blank the whole page.
         Log.d(
             TAG,
             "showRail: VISIBLE page=${b.pageNum} rail=${b.rail} enabled=$isEnabled" +
@@ -734,8 +789,16 @@ class WidgetHostManager private constructor(
     }
 
     private fun hideRail(b: Binding) {
-        Log.d(TAG, "hideRail: GONE page=${b.pageNum} (enabled=$isEnabled)")
-        b.rail.visibility = View.GONE
+        // The Main page's canvas IS the page: the clock, date and battery
+        // are its children, so hiding the rail would blank the whole
+        // screensaver whenever widgets are switched off. Only the slots go.
+        val keepRail = (b.rail as? WidgetCanvasLayout)?.holdsStaticItems == true
+        Log.d(
+            TAG,
+            "hideRail: page=${b.pageNum} (enabled=$isEnabled) " +
+                if (keepRail) "slots GONE, rail kept (static items)" else "rail GONE",
+        )
+        b.rail.visibility = if (keepRail) View.VISIBLE else View.GONE
         for (i in 0 until slotCount) {
             b.slotViews[i]?.visibility = View.GONE
         }

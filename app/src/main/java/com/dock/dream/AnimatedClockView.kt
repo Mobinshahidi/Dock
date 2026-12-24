@@ -189,6 +189,44 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         return lo
     }
 
+    /**
+     * The largest text size that fits a [w] x [h] box for the CURRENT style —
+     * the size the Main page derives from the clock's canvas rect, so the
+     * rect is the only size control left (the settings sliders are gone).
+     *
+     * The search mirrors [onMeasure]'s own budget: the style's glow/padding
+     * allowance has to fit inside the box along with the glyphs, otherwise the
+     * clock would be drawn outside the rect Edit dock shows.
+     */
+    fun fitToBox(w: Int, h: Int): Float {
+        if (w <= 0 || h <= 0) return clockSize
+        // BUBBLE derives its base from the view's box directly (drawBubble).
+        if (clockStyle == ClockStyle.BUBBLE) return minOf(w / 4.6f, h * 0.55f)
+        val text = if (displayText.isNotEmpty()) displayText else if (is24Hour) "88:88" else "8:88"
+        val savedSize = paint.textSize
+        val savedTypeface = paint.typeface
+        paint.typeface = effectiveTypeface()
+        var lo = 8f
+        var hi = (maxOf(w, h) * 2f).coerceAtLeast(64f)
+        while (hi - lo > 1f) {
+            val mid = (lo + hi) / 2f
+            paint.textSize = mid
+            val extra = when (clockStyle) {
+                ClockStyle.NEON -> mid * 0.5f
+                ClockStyle.GRADIENT -> mid * 0.1f
+                ClockStyle.OUTLINE -> mid * 0.08f
+                else -> 0f
+            }
+            val fm = paint.fontMetrics
+            val fits = paint.measureText(text) + extra * 2f <= w &&
+                (fm.bottom - fm.top) + extra * 2f <= h
+            if (fits) lo = mid else hi = mid
+        }
+        paint.textSize = savedSize
+        paint.typeface = savedTypeface
+        return lo
+    }
+
     private val density = resources.displayMetrics.density
 
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {

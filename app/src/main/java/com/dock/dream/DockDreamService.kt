@@ -23,15 +23,12 @@ import android.view.LayoutInflater
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.preference.PreferenceManager
 import androidx.viewpager2.widget.ViewPager2
 import com.dock.R
-import com.dock.dream.pages.ClockPage
 import com.dock.dream.pages.DreamPage
-import com.dock.dream.pages.PhotosPage
+import com.dock.dream.pages.MainPage
 import com.dock.dream.pages.ViewListAdapter
 import com.dock.ui.PagesPrefs
 import com.dock.ui.ClockFaceConfig
@@ -47,9 +44,11 @@ import kotlin.math.sqrt
 /**
  * Dock dream service — the charging screensaver.
  *
- * Three full-screen pages swiped sideways: Widgets, Photos, Clock.
- * The dream is interactive so swipes reach the pages; a double-tap on the
- * Photos or Clock page wakes the device.
+ * The pages come from the Pages settings: always the Main page (clock,
+ * date, battery, widgets and the optional photo background on one screen)
+ * plus any extra widget-only pages, swiped sideways. The dream is
+ * interactive so swipes reach the pages; a double-tap on a page that is
+ * not a pure widget page wakes the device.
  *
  * The system handles auto-launch when charging (user selects Dock
  * in Settings → Display → Screen saver → While charging).
@@ -63,10 +62,10 @@ class DockDreamService : DreamService() {
     private var root: DreamRootLayout? = null
     private var pager: ViewPager2? = null
     private var pages: List<DreamPage> = emptyList()
-    private var clockPage: ClockPage? = null
+    private var mainPage: MainPage? = null
     // Positions in the built sequence (-1 when the page is excluded).
     private var widgetsPageIndex = 0
-    private var clockPageIndex = -1
+    private var mainPageIndex = -1
     private var dreaming = false
 
     // Battery readout: lives in the clock page's date row (R9-2).
@@ -94,8 +93,7 @@ class DockDreamService : DreamService() {
         null
     }
 
-    // Clock views — live on the Clock page
-    private lateinit var clockContainer: LinearLayout
+    // Clock views — children of the Main page's canvas
     private lateinit var clockDisplay: AnimatedClockView
     private lateinit var dateDisplay: android.widget.TextClock
 
@@ -125,8 +123,9 @@ class DockDreamService : DreamService() {
             val now = System.currentTimeMillis()
             if (now - lastShakeTriggerMs < 250) return
             lastShakeTriggerMs = now
-            // Only worth wobbling when the clock page is the one showing.
-            if (pager?.currentItem == clockPageIndex && ::clockDisplay.isInitialized) {
+            // Only worth wobbling when the Main page (which carries the
+            // clock) is the one showing.
+            if (pager?.currentItem == mainPageIndex && ::clockDisplay.isInitialized) {
                 val g = SensorManager.GRAVITY_EARTH
                 clockDisplay.onShake(x / g, y / g)
             }
@@ -187,7 +186,6 @@ class DockDreamService : DreamService() {
         if (dreaming) {
             pages.forEach { it.attach() }
             loadModuleStates()
-            applyClockPosition()
             applyClockCustomization()
             registerBatteryReceiver()
             registerDebugShake()
@@ -202,7 +200,6 @@ class DockDreamService : DreamService() {
         // Managers need their views before the module toggles run.
         pages.forEach { it.attach() }
         loadModuleStates()
-        applyClockPosition()
         applyClockCustomization()
         registerSensor()
         registerBatteryReceiver()
@@ -283,8 +280,9 @@ class DockDreamService : DreamService() {
     }
 
     /**
-     * Inflates the root (pager + battery overlay) and builds the three pages
-     * against the layout matching [forceOrientation] (or the physical one).
+     * Inflates the root (pager + battery overlay) and builds the page
+     * sequence against the layout matching [forceOrientation] (or the
+     * physical one).
      */
     private fun buildContent(forceOrientation: Int? = null) {
         val actualOrientation = forceOrientation ?: currentPhysicalOrientation()
@@ -306,40 +304,31 @@ class DockDreamService : DreamService() {
         root = findViewById(R.id.dream_root)
         val pager = findViewById<ViewPager2>(R.id.dream_pager)
         this.pager = pager
-        // battery_status / battery_icon are found on demand: they belong to the
-        // Clock page, which is inflated below.
+        // battery_status / battery_icon are found on demand: they belong to
+        // the Main page, which is inflated below.
 
         val isLandscape = actualOrientation == Configuration.ORIENTATION_LANDSCAPE
 
-        // Sequence comes from the Pages settings: order + include flags decide
-        // which of the three real page types the dream shows. Only the first
-        // widget page renders for now — extra widget pages land with the
-        // dream phase.
+        // Sequence comes from the Pages settings: the Main page (always
+        // present, id `main`) plus any extra widget pages. The Photos page
+        // is gone — its slideshow is the Main page's background, started by
+        // the page itself.
         val order = PagesPrefs.order(prefs)
         val built = ArrayList<DreamPage>(order.size)
         order.forEach { id ->
-            when (id) {
-                PagesPrefs.ID_CLOCK ->
-                    if (PagesPrefs.clockEnabled(prefs)) built.add(ClockPage(displayContext))
-                PagesPrefs.ID_PHOTOS ->
-                    if (PagesPrefs.photosEnabled(prefs) &&
-                        prefs.getBoolean("slideshow_enabled", true)
-                    ) built.add(PhotosPage(displayContext))
-                // Every widget page renders with its own bindings and layout
-                // (R5-6); the singleton host manager rebinds to whichever
-                // page is actually on screen.
-                else -> built.add(
+            when {
+                id == PagesPrefs.ID_MAIN -> built.add(MainPage(displayContext, isLandscape))
+                id.startsWith("w") -> built.add(
                     WidgetsPage(displayContext, isLandscape, PagesPrefs.pageNumOf(id)),
                 )
             }
         }
-        if (built.isEmpty()) built.add(WidgetsPage(displayContext, isLandscape))
+        if (built.isEmpty()) built.add(MainPage(displayContext, isLandscape))
         pages = built
         widgetsPageIndex = built.indexOfFirst { it is WidgetsPage }
-        clockPageIndex = built.indexOfFirst { it is ClockPage }
-        clockPage = built.getOrNull(clockPageIndex) as? ClockPage
-        clockPage?.let {
-            clockContainer = it.clockContainer
+        mainPageIndex = built.indexOfFirst { it is MainPage }
+        mainPage = built.getOrNull(mainPageIndex) as? MainPage
+        mainPage?.let {
             clockDisplay = it.clockDisplay
             dateDisplay = it.dateDisplay
         }
@@ -375,20 +364,24 @@ class DockDreamService : DreamService() {
     }
 
     /**
-     * Maps the landing-page pref id onto the built page list, and refuses to
-     * open on a page that would render nothing: with the per-orientation
-     * widget toggle off, the widgets page is blank in that orientation, which
-     * is how the screensaver ended up showing a black screen.
+     * Maps the landing-page pref id onto the built page list, and refuses
+     * to open on a widget page that would render nothing in this
+     * orientation (every one of its widgets scoped the other way), which is
+     * how the screensaver used to end up on a black screen. The Main page
+     * always renders — it carries the clock itself.
      */
     private fun landingIndex(): Int {
-        val wanted = when (PagesPrefs.landingPageId(prefs)) {
-            PagesPrefs.ID_CLOCK -> pages.indexOfFirst { it is ClockPage }
-            PagesPrefs.ID_PHOTOS -> pages.indexOfFirst { it is PhotosPage }
-            else -> pages.indexOfFirst { it is WidgetsPage }
+        val landingId = PagesPrefs.landingPageId(prefs)
+        val wanted = if (landingId == PagesPrefs.ID_MAIN) {
+            pages.indexOfFirst { it is MainPage }
+        } else {
+            val num = PagesPrefs.pageNumOf(landingId)
+            pages.indexOfFirst { it is WidgetsPage && it.pageNum == num }
         }
         if (wanted >= 0 && pageRenders(wanted)) return wanted
-        val clock = pages.indexOfFirst { it is ClockPage }
-        return if (clock >= 0 && pageRenders(clock)) clock else wanted.coerceAtLeast(0)
+        val main = pages.indexOfFirst { it is MainPage }
+        if (main >= 0) return main
+        return wanted.coerceAtLeast(0)
     }
 
     /** False when the widgets page would draw nothing in the current orientation. */
@@ -418,29 +411,6 @@ class DockDreamService : DreamService() {
     // ------------------------------------------------------------------
     // Clock customization
     // ------------------------------------------------------------------
-
-    private fun applyClockPosition() {
-        if (!::clockDisplay.isInitialized) return
-        val position = prefs.getString(
-            getString(R.string.pref_key_clock_position), "left"
-        ) ?: "left"
-        val params = clockContainer.layoutParams as? ConstraintLayout.LayoutParams
-        when (position) {
-            "left" -> {
-                params?.horizontalBias = 0.15f
-                clockContainer.gravity = android.view.Gravity.START
-            }
-            "center" -> {
-                params?.horizontalBias = 0.5f
-                clockContainer.gravity = android.view.Gravity.CENTER_HORIZONTAL
-            }
-            "right" -> {
-                params?.horizontalBias = 0.85f
-                clockContainer.gravity = android.view.Gravity.END
-            }
-        }
-        if (params != null) clockContainer.layoutParams = params
-    }
 
     /** Parses `#rrggbb` / `#aarrggbb` to a colour int, or null when unusable. */
     private fun colorOrNull(hex: String?): Int? {
@@ -480,24 +450,10 @@ class DockDreamService : DreamService() {
             }
         }
 
-        // Date size: responsive to orientation (dimens differ per layout) and
-        // scaled by the user's date-size preference.
-        val datePercent = prefs.getInt(getString(R.string.pref_key_date_font_size), 100)
-        val baseDatePx = displayResources.getDimension(R.dimen.date_text_size)
-        dateDisplay.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, baseDatePx * datePercent / 100f)
-
-        // Responsive: cap clockSize so it never overflows the clockContainer.
-        // Post a one-shot measurement after layout pass.
-        clockDisplay.post {
-            val availW = clockContainer.width -
-                clockContainer.paddingLeft - clockContainer.paddingRight
-            if (availW > 0) {
-                clockDisplay.clockSize = clockDisplay.clockSize.coerceAtMost(
-                    clockDisplay.computeFittingTextSize(availW)
-                )
-            }
-        }
-
+        // Size belongs to the canvas now: the clock and the date are sized
+        // from their `main_item_*` rects by MainItems.applySizes (the old
+        // clock/date size sliders are gone with the position chips), so this
+        // only configures colours, style and the digit layer.
         val colorHex = ClockFaceConfig.styleColorHex(prefs)
 
         // Date and battery each have their own independent color, falling back
@@ -547,21 +503,25 @@ class DockDreamService : DreamService() {
             getString(R.string.pref_key_show_date), true
         )
 
-        // Date visibility (absent when the Clock page is excluded)
+        // Date visibility (the date is a canvas item on the Main page; the
+        // canvas re-resolves so a hidden item gives its room back).
         if (::dateDisplay.isInitialized) {
             dateDisplay.visibility = if (showDate) View.VISIBLE else View.GONE
+            mainPage?.canvas?.reapply()
         }
 
-        // Battery readout: the Clock page is only attached to the window once
+        // Battery readout: the Main page is only attached to the window once
         // ViewPager2 lays out, so syncing here (before that) found no views at
         // all and the row stayed GONE no matter what the setting said (R10-4).
         // Post it on a view we already hold — that runs after the attach, and
         // only while the dream is still alive (R11-2).
-        clockContainer.post { if (dreaming) syncBatteryViews() }
+        if (::clockDisplay.isInitialized) {
+            clockDisplay.post { if (dreaming) syncBatteryViews() }
+        }
 
-        // Slideshow (the page starts it when it becomes visible). The interval
-        // pref was never handed to the manager, so PhotosScreen's 30s/1m/5m
-        // choice was ignored and the built-in 60s default ran instead.
+        // Slideshow: the Main page starts and stops it with its own
+        // visibility. The interval pref used to be ignored (PhotosScreen's
+        // 30s/1m/5m choice never reached the manager) — it is pushed here.
         slideshowManager.setEnabled(slideshowEnabled)
         slideshowManager.setInterval(
             prefs.getString("slideshow_interval", "60000")?.toLongOrNull() ?: 60000L
@@ -608,11 +568,8 @@ class DockDreamService : DreamService() {
 
         batteryStatus?.let { status ->
             status.visibility = visibility
-            val sizePct = prefs.getInt(getString(R.string.pref_key_battery_font_size), 100)
-            status.setTextSize(
-                android.util.TypedValue.COMPLEX_UNIT_SP,
-                12f * sizePct / 100f,
-            )
+            // Size comes from the battery item's canvas rect now (the
+            // battery-font-size slider went with the other size sliders).
             try { status.setTextColor(Color.parseColor(colorHex)) } catch (e: Exception) {}
             if (pct >= 0) status.text = "$pct%"
         }
@@ -622,7 +579,17 @@ class DockDreamService : DreamService() {
             if (pct >= 0) icon.level = pct
             icon.charging = isCharging
         }
+        // The battery row is a canvas item: while both of its children are
+        // GONE the canvas must not reserve room for it, so re-resolve the
+        // layout whenever that flips (once per change, not per battery tick).
+        if (batteryRowShown != enabled) {
+            batteryRowShown = enabled
+            if (dreaming) mainPage?.canvas?.reapply()
+        }
     }
+
+    /** Last seen state of the battery item's visibility, for the reapply above. */
+    private var batteryRowShown: Boolean? = null
 
     private var lastPluggedState = -1
 

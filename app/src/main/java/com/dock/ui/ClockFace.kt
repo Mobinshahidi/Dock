@@ -3,6 +3,9 @@ package com.dock.ui
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
+import android.util.TypedValue
+import android.widget.TextClock
+import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,6 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dock.dream.AnimatedClockView
+import com.dock.dream.BatteryIconView
+import com.dock.widget.WidgetCanvasLayout
+import kotlin.math.roundToInt
 
 /**
  * Bumped whenever a clock preference changes, so every live [ClockFace]
@@ -223,5 +229,84 @@ fun ClockFace(
 
     DisposableEffect(Unit) {
         onDispose { clockView?.stop() }
+    }
+}
+
+/**
+ * The Main page's three non-widget canvas items: their rect key bases
+ * (default prefs, orientation-suffixed exactly like `slot_rect_*`), their
+ * first-run rects, and the rect-derived sizing the dream and Edit dock both
+ * apply — so the two surfaces cannot drift apart, and the old clock/date
+ * size sliders have one owner instead of two.
+ */
+object MainItems {
+    const val CLOCK = "main_item_clock"
+    const val DATE = "main_item_date"
+    const val BATTERY = "main_item_battery"
+
+    val ALL = listOf(CLOCK, DATE, BATTERY)
+
+    /** First-run rects as (portrait, landscape), seeded once per orientation. */
+    fun rects(key: String): Pair<FloatArray, FloatArray> = when (key) {
+        CLOCK -> floatArrayOf(0.08f, 0.30f, 0.84f, 0.22f) to
+            floatArrayOf(0.04f, 0.22f, 0.52f, 0.40f)
+        DATE -> floatArrayOf(0.08f, 0.55f, 0.42f, 0.07f) to
+            floatArrayOf(0.04f, 0.66f, 0.30f, 0.16f)
+        else -> floatArrayOf(0.54f, 0.55f, 0.38f, 0.07f) to
+            floatArrayOf(0.36f, 0.66f, 0.20f, 0.16f)
+    }
+
+    /**
+     * Derive every item's rendered size from its canvas rect. Items whose
+     * rect is missing (hidden date, switched-off battery) are simply skipped.
+     */
+    fun applySizes(
+        canvas: WidgetCanvasLayout,
+        clock: AnimatedClockView?,
+        date: TextClock?,
+        batteryStatus: TextView?,
+        batteryIcon: BatteryIconView?,
+    ) {
+        canvas.itemRectPx(CLOCK)?.let { r ->
+            val c = clock ?: return@let
+            if (r.width() > 0f && r.height() > 0f) {
+                c.clockSize = c.fitToBox(r.width().toInt(), r.height().toInt())
+            }
+        }
+
+        canvas.itemRectPx(DATE)?.let { r ->
+            val d = date ?: return@let
+            if (r.width() <= 0f || r.height() <= 0f) return@let
+            // Text height is ~1.2x the text size; fill the box, then shrink
+            // to fit the width if the formatted date is wider than the rect.
+            val target = r.height() / 1.2f
+            d.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
+            val text = d.text?.toString()?.takeIf { it.isNotBlank() } ?: "EEE · MMM d"
+            val measured = d.paint.measureText(text)
+            if (measured > 0f && measured > r.width()) {
+                d.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * r.width() / measured)
+            }
+        }
+
+        canvas.itemRectPx(BATTERY)?.let { r ->
+            if (r.width() <= 0f || r.height() <= 0f) return@let
+            batteryStatus?.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                (r.height() / 1.2f) * 0.8f,
+            )
+            batteryIcon?.let { icon ->
+                // The icon keeps its 20x12dp aspect and sits at ~62% of the
+                // row height, so a taller rect grows both halves together.
+                val h = (r.height() * 0.62f).roundToInt()
+                    .coerceAtLeast((12 * icon.resources.displayMetrics.density).toInt())
+                val lp = icon.layoutParams ?: return@let
+                val w = (h * 20f / 12f).roundToInt()
+                if (lp.height != h || lp.width != w) {
+                    lp.height = h
+                    lp.width = w
+                    icon.layoutParams = lp
+                }
+            }
+        }
     }
 }

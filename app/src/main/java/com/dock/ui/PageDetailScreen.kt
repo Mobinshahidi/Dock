@@ -88,7 +88,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     // First edit syncs the rail to the redesign's fixed 4-slot model.
     remember { WidgetSlots.ensureRail(ctx) }
     var slots by remember(resumeTick, pageIdState) { mutableStateOf(loadSlots(ctx, pageNum)) }
-    val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
+    val widgetPages = remember(resumeTick) { PagesPrefs.editPageIds(prefs) }
     // The scope chips above write prefs, so re-read them on this tick.
     var scopeTick by remember { mutableStateOf(0) }
     var guideDismissed by remember {
@@ -169,7 +169,12 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Page $displayNum · Widgets", style = DockType.headlineLg, color = Dock.Ink)
+                    Text(
+                        if (pageIdState == PagesPrefs.ID_MAIN) "Main page · Widgets"
+                        else "Page $displayNum · Widgets",
+                        style = DockType.headlineLg,
+                        color = Dock.Ink,
+                    )
                     Text(
                         "$bound of 4 widgets bound · Display-only when locked",
                         style = DockType.bodySm,
@@ -207,7 +212,8 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                "Page ${PagesPrefs.pageNumOf(id)}",
+                                if (id == PagesPrefs.ID_MAIN) "Main"
+                                else "Page ${PagesPrefs.pageNumOf(id)}",
                                 style = DockType.labelMd,
                                 color = if (active) Dock.OnAccent else Dock.Mid,
                             )
@@ -235,11 +241,11 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         Text("How pages work", style = DockType.titleMd, color = Dock.Ink)
                     }
                     Text(
-                        "Each page holds up to 4 widgets. Swipe left or right on the " +
-                            "screensaver to move between pages. Clock and Photos are " +
-                            "full-screen pages you can include from the Pages list. " +
-                            "Size and place widgets yourself with Edit dock — there is " +
-                            "no automatic layout any more.",
+                        "The Main page holds the clock, date, battery and up to 4 " +
+                            "widgets; extra pages hold widgets only. Swipe left or right " +
+                            "on the screensaver to move between them. Size and place " +
+                            "everything yourself with Edit dock — there is no automatic " +
+                            "layout any more.",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )

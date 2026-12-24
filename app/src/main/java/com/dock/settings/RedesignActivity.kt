@@ -22,9 +22,7 @@ class RedesignActivity : AppCompatActivity() {
         val initialRoute = when {
             intent?.getBooleanExtra("open_editor", false) == true -> "editor"
             intent?.getBooleanExtra("open_widget_picker", false) == true ->
-                "page_detail/${com.dock.ui.PagesPrefs.firstWidgetId(
-                    com.dock.ui.PagesPrefs.prefs(this)
-                )}"
+                "page_detail/${com.dock.ui.PagesPrefs.ID_MAIN}"
             else -> null
         }
         setContent {

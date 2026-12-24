@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Main page — the one editable screen: the photo-slideshow background sits
+  behind a free-form canvas that carries the clock, date, battery and the
+  widget slots as ITS children, so what Edit dock arranges is exactly what
+  the screensaver renders. One layout for both orientations: every child
+  is placed from normalized x/y/w/h fractions, so there is no layout-land
+  variant.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/slideshow_back"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/slideshow_front"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/scrim_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/scrim"
+        android:visibility="gone" />
+
+    <com.dock.widget.WidgetCanvasLayout
+        android:id="@+id/widget_rail"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <com.dock.dream.AnimatedClockView
+            android:id="@+id/clock_display"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <TextClock
+            android:id="@+id/date_display"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:alpha="0.6"
+            android:format12Hour="EEE · MMM d"
+            android:format24Hour="EEE · MMM d"
+            android:fontWeight="300"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/date_text_size" />
+
+        <!-- Date and battery used to share one row; they are two independent
+             canvas items now, each with its own rect. -->
+        <LinearLayout
+            android:id="@+id/battery_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.dock.dream.BatteryIconView
+                android:id="@+id/battery_icon"
+                android:layout_width="20dp"
+                android:layout_height="12dp"
+                android:layout_marginStart="10dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/battery_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:alpha="0.6"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </com.dock.widget.WidgetCanvasLayout>
+
+</FrameLayout>

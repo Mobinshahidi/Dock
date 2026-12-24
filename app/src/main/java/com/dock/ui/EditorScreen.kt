@@ -1,6 +1,7 @@
 package com.dock.ui
 
 import android.content.res.Configuration
+import android.view.LayoutInflater
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavHostController
 import androidx.preference.PreferenceManager
+import com.dock.R
 import com.dock.ui.theme.Dock
 import com.dock.ui.theme.DockType
 import com.dock.widget.WidgetCanvasLayout
@@ -43,16 +46,20 @@ import com.dock.widget.WidgetHostManager
 
 private val Pill = RoundedCornerShape(999.dp)
 
+private fun pageLabel(id: String): String =
+    if (id == PagesPrefs.ID_MAIN) "Main" else "Page ${PagesPrefs.pageNumOf(id)}"
+
 /**
- * "Edit dock" — run a widget page OUTSIDE the screensaver: the same free-form
- * canvas with the real hosted widgets. Move, resize, add — whatever is set
- * here is exactly what the screensaver renders (both read the same persisted
+ * "Edit dock" — run a page OUTSIDE the screensaver: the same free-form
+ * canvas with the real hosted widgets and, on the Main page, the clock,
+ * date and battery items too. Move, resize, add — whatever is set here is
+ * exactly what the screensaver renders (both read the same persisted
  * normalized rects).
  *
  * Two switchers sit on top of it (R5-3 / R5-6):
- *  - which widget page is being edited (pages come from the Pages screen),
- *  - which orientation the layout applies to (Both / Portrait / Landscape),
- *    with "Apply to both" copying the current layout across.
+ *  - which page is being edited (Main plus the widget pages),
+ *  - which orientation the layout applies to (Portrait / Landscape), with
+ *    "Apply to both" copying the current layout across.
  */
 @Composable
 fun EditorScreen(nav: NavHostController) {
@@ -63,21 +70,22 @@ fun EditorScreen(nav: NavHostController) {
     val scopePrefs = remember { PreferenceManager.getDefaultSharedPreferences(ctx) }
 
     var selectedPageId by remember(resumeTick) {
-        mutableStateOf(PagesPrefs.firstWidgetId(prefs))
+        mutableStateOf(PagesPrefs.defaultEditPageId(prefs))
     }
     // Which orientation the surface designs (R6-1): starts on the device's own
     // orientation, the toolbar chips override it and keep it until changed.
     val deviceLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var surfaceLandscape by remember(resumeTick) { mutableStateOf(deviceLandscape) }
-    var selectedSlot by remember { mutableStateOf(-1) }
+    // Selection is a CHILD index: the static items come first, then the slots.
+    var selectedChild by remember { mutableStateOf(-1) }
     var refreshTick by remember { mutableStateOf(0) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     fun toast(msg: String) {
         snackbar = msg
     }
 
-    val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
+    val editPages = remember(resumeTick) { PagesPrefs.editPageIds(prefs) }
     val pageNum = PagesPrefs.pageNumOf(selectedPageId)
     val pickerRoute = "page_detail/$selectedPageId"
 
@@ -150,8 +158,8 @@ fun EditorScreen(nav: NavHostController) {
             CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
         }
 
-        // ---- Page switcher (R5-6) ----
-        if (widgetPages.size > 1) {
+        // ---- Page switcher (R5-6): Main first, then the widget pages ----
+        if (editPages.size > 1) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -162,7 +170,7 @@ fun EditorScreen(nav: NavHostController) {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                widgetPages.forEach { id ->
+                editPages.forEach { id ->
                     val active = id == selectedPageId
                     Box(
                         Modifier
@@ -173,13 +181,14 @@ fun EditorScreen(nav: NavHostController) {
                             .clickable {
                                 if (!active) {
                                     selectedPageId = id
-                                    toast("Page ${PagesPrefs.pageNumOf(id)}")
+                                    selectedChild = -1
+                                    toast(pageLabel(id))
                                 }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "Page ${PagesPrefs.pageNumOf(id)}",
+                            pageLabel(id),
                             style = DockType.labelMd,
                             color = if (active) Dock.OnAccent else Dock.Mid,
                         )
@@ -189,6 +198,9 @@ fun EditorScreen(nav: NavHostController) {
         }
 
         // ---- Canvas ----
+        // Keyed on the page: the Main page's canvas carries the clock/date/
+        // battery items as children, a widget page's does not, so a fresh
+        // canvas is built for each instead of mutating one in place.
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
@@ -198,56 +210,104 @@ fun EditorScreen(nav: NavHostController) {
             val cw = constraints.maxWidth
             val ch = constraints.maxHeight
             // Designing the other orientation: give the canvas that aspect
-            // ratio and turn it a quarter turn, so what you draw here is what
-            // the screensaver renders in that orientation (R6-1).
+            // ratio so what you draw here is what the screensaver renders
+            // in that orientation (R6-1).
             val swap = surfaceLandscape != isLandscape && cw > 0 && ch > 0
-            AndroidView(
-                factory = { c ->
-                    WidgetCanvasLayout(c, null).also { canvas ->
+            // Built outside `key` so both scope-bound modifiers (the column
+            // weight above, the box alignment below) resolve where they belong.
+            val canvasModifier = if (swap) {
+                // The other orientation's aspect, fitted into what is
+                // available and drawn upright (R7-2 — a quarter-turn
+                // broke both the content and the touch mapping).
+                val fit = minOf(cw.toFloat() / ch, ch.toFloat() / cw)
+                val boxW = ch * fit
+                val boxH = cw * fit
+                Modifier
+                    .size(
+                        width = with(density) { boxW.toDp() },
+                        height = with(density) { boxH.toDp() },
+                    )
+                    .align(Alignment.Center)
+            } else {
+                Modifier.fillMaxSize()
+            }
+            key(selectedPageId) {
+                AndroidView(
+                    factory = { c ->
+                        val isMain = selectedPageId == PagesPrefs.ID_MAIN
+                        val canvas: WidgetCanvasLayout = if (isMain) {
+                            LayoutInflater.from(c)
+                                .inflate(R.layout.page_main, null)
+                                .findViewById(R.id.widget_rail)
+                        } else {
+                            WidgetCanvasLayout(c, null)
+                        }
                         canvas.editAlways = true
                         canvas.onAddRequest = { nav.navigate(pickerRoute) }
-                        canvas.onSelectionChanged = { selectedSlot = it }
+                        canvas.onSelectionChanged = { selectedChild = it }
+                        if (isMain) {
+                            val clock: com.dock.dream.AnimatedClockView =
+                                canvas.findViewById(R.id.clock_display)
+                            val date: android.widget.TextClock =
+                                canvas.findViewById(R.id.date_display)
+                            val batteryRow: android.widget.LinearLayout =
+                                canvas.findViewById(R.id.battery_row)
+                            val batteryStatus: android.widget.TextView =
+                                canvas.findViewById(R.id.battery_status)
+                            val batteryIcon: com.dock.dream.BatteryIconView =
+                                canvas.findViewById(R.id.battery_icon)
+                            canvas.registerItem(clock, MainItems.CLOCK, MainItems.rects(MainItems.CLOCK))
+                            canvas.registerItem(date, MainItems.DATE, MainItems.rects(MainItems.DATE))
+                            canvas.registerItem(batteryRow, MainItems.BATTERY, MainItems.rects(MainItems.BATTERY))
+                            canvas.onItemsLaidOut = {
+                                MainItems.applySizes(
+                                    canvas, clock, date, batteryStatus, batteryIcon,
+                                )
+                            }
+                        }
                         canvasRef = canvas
-                    }
-                },
-                modifier = if (swap) {
-                    // The other orientation's aspect, fitted into what is
-                    // available and drawn upright. This used to be a
-                    // quarter-turn of the view: the content came out sideways
-                    // and the rotation swallowed the touch mapping, so nothing
-                    // could be selected or resized in that orientation (R7-2).
-                    // A wide (or tall) box of the right proportions keeps the
-                    // layout readable and every tap where it lands.
-                    val fit = minOf(cw.toFloat() / ch, ch.toFloat() / cw)
-                    val boxW = ch * fit
-                    val boxH = cw * fit
-                    Modifier
-                        .size(
-                            width = with(density) { boxW.toDp() },
-                            height = with(density) { boxH.toDp() },
-                        )
-                        .align(Alignment.Center)
-                } else {
-                    Modifier.fillMaxSize()
-                },
-            )
-            // Helper line removed (R9-4): the toolbar, the page chips and the
-            // "Designing <orientation> layout" bar already say what this screen
-            // is, and a permanent hint under the canvas was just noise.
+                        canvas
+                    },
+                    modifier = canvasModifier,
+                )
+            }
         }
 
-        // ---- Selected widget's orientation scope, read-only (R7-5: the
-        // editor for it lives on the slot card in Widget pages) ----
-        if (selectedSlot >= 0) {
-            val scopeValue = remember(selectedSlot, refreshTick) {
-                hostManager.widgetScope(selectedSlot)
+        // ---- What the current selection is ----
+        val selSlot = remember(selectedChild, refreshTick, resumeTick) {
+            canvasRef?.slotIndexAt(selectedChild) ?: -1
+        }
+        val selItem = remember(selectedChild, refreshTick, resumeTick) {
+            canvasRef?.itemKeyAt(selectedChild)
+        }
+        when {
+            selSlot >= 0 -> {
+                val scopeValue = remember(selSlot, refreshTick) {
+                    hostManager.widgetScope(selSlot)
+                }
+                Text(
+                    "This widget shows in " + when (scopeValue) {
+                        "p" -> "portrait"
+                        "l" -> "landscape"
+                        else -> "both orientations"
+                    } + " · change it on the widget card in Widget pages",
+                    style = DockType.bodySm,
+                    color = Dock.Mid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                )
             }
-            Text(
-                "This widget shows in " + when (scopeValue) {
-                    "p" -> "portrait"
-                    "l" -> "landscape"
-                    else -> "both orientations"
-                } + " · change it on the widget card in Widget pages",
+            selItem != null -> Text(
+                when (selItem) {
+                    MainItems.CLOCK ->
+                        "Clock · drag to move, handles to resize · style and colours live in Clock settings"
+                    MainItems.DATE ->
+                        "Date · drag to move, handles to resize · its box sets the size"
+                    else ->
+                        "Battery · drag to move, handles to resize · its box sets the size"
+                },
                 style = DockType.bodySm,
                 color = Dock.Mid,
                 modifier = Modifier

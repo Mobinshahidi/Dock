@@ -114,10 +114,8 @@ fun HomeScreen(nav: NavController) {
     }
 
     val style = prefs.getString(getString(R.string.pref_key_clock_style), "default") ?: "default"
-    val position = prefs.getString(getString(R.string.pref_key_clock_position), "left") ?: "left"
     val fontSize = prefs.getInt(getString(R.string.pref_key_clock_font_size), 100)
     val styleLabel = styleLabel(style)
-    val positionLabel = positionLabel(position)
 
     val updateRelease by produceState<UpdateChecker.Release?>(initialValue = null) {
         val cachedTag = prefs.getString("update_latest_tag", null)
@@ -210,7 +208,7 @@ fun HomeScreen(nav: NavController) {
                 ) {
                     LabelCaps("Live preview")
                     Text(
-                        "$styleLabel · $positionLabel · $fontSize%",
+                        "$styleLabel · $fontSize%",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
@@ -348,20 +346,19 @@ fun HomeScreen(nav: NavController) {
                         val count = PagesPrefs.widgetCount(prefs)
                         buildList {
                             add(if (swipe.value) "Swipe ON" else "Swipe OFF")
-                            add("$count widget page${if (count > 1) "s" else ""}")
-                            if (PagesPrefs.clockEnabled(prefs)) add("Clock")
-                            if (PagesPrefs.photosEnabled(prefs)) add("Photos")
+                            add("Main page")
+                            add("$count widget page${if (count == 1) "" else "s"}")
                         }.joinToString(" · ")
                     },
                 ) { nav.navigate(Screen.Pages.route) }
                 NavCard(
                     icon = "schedule",
                     title = "Clock",
-                    subtitle = "$styleLabel · $positionLabel · Per-digit colors & shape",
+                    subtitle = "$styleLabel · Per-digit colors & shape",
                 ) { nav.navigate(Screen.Clock.route) }
                 NavCard(
                     icon = "photo_library",
-                    title = "Photos",
+                    title = "Background",
                     subtitle = photosSummary(prefs),
                 ) { nav.navigate(Screen.Photos.route) }
                 NavCard(
@@ -370,12 +367,11 @@ fun HomeScreen(nav: NavController) {
                     subtitle = run {
                         val count = PagesPrefs.widgetCount(prefs)
                         buildList {
-                            add("$count widget page${if (count > 1) "s" else ""}")
-                            if (PagesPrefs.clockEnabled(prefs)) add("Clock")
-                            if (PagesPrefs.photosEnabled(prefs)) add("Photos")
+                            add("$count widget page${if (count == 1) "" else "s"}")
+                            add("Main page has widgets too")
                         }.joinToString(" · ")
                     },
-                ) { nav.navigate("page_detail/${PagesPrefs.firstWidgetId(prefs)}") }
+                ) { nav.navigate("page_detail/${PagesPrefs.ID_MAIN}") }
                 NavCard(
                     icon = "tune",
                     title = "System",
