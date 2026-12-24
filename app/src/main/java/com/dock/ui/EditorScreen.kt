@@ -159,7 +159,9 @@ fun EditorScreen(nav: NavHostController) {
         }
 
         // ---- Page switcher (R5-6): Main first, then the widget pages ----
-        if (editPages.size > 1) {
+        // Always shown: with one page it still says which page you are editing
+        // and the "+" in the top bar adds widgets to it.
+        if (editPages.isNotEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -327,29 +329,8 @@ fun EditorScreen(nav: NavHostController) {
             )
         }
 
-        // ---- Apply this layout to both orientations (R5-3) ----
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 8.dp)
-                .heightIn(min = 44.dp)
-                .clip(Pill)
-                .background(Dock.Panel)
-                .border(1.dp, Dock.Rule2, Pill)
-                .clickable {
-                    hostManager.applyToBoth()
-                    refreshTick++
-                    toast("Layout copied to both orientations")
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "Apply this layout to both orientations",
-                style = DockType.labelMd,
-                color = Dock.AccentInk,
-            )
-        }
+        // ---- Apply this layout to both orientations (R5-3) ---- removed: one
+        // orientation is designed at a time (R6-1), the button only confused.
     }
 
     DockSnackbar(

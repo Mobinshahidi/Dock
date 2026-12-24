@@ -109,6 +109,20 @@ class WidgetHostManager private constructor(
 
     private fun bindingOf(rail: View?): Binding? = rail?.let { bindings[it] }
 
+    /**
+     * True once [init] or [bindPage] has bound this rail. Before that there is
+     * no binding, so the orientation suffix, the page number and the slot count
+     * are all unknown — the canvas must not read or write rects for it yet.
+     */
+    fun isRailBound(rail: ViewGroup): Boolean = bindings.containsKey(rail)
+
+    /**
+     * Orientation this rail's layout belongs to: the dream binds the phone's
+     * real orientation, Edit dock binds the orientation its switch is on.
+     * Null while unbound.
+     */
+    fun railIsLandscape(rail: ViewGroup): Boolean? = bindingOf(rail)?.isLandscape
+
     private fun widgetPrefs(): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 

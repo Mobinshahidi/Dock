@@ -391,6 +391,14 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     /** Apply persisted (or seeded/auto-placed) rects to every child. */
     fun applyPositions() {
+        // Edit dock's canvas gets its first layout pass before EditorScreen's
+        // LaunchedEffect calls init(): with no binding the orientation suffix
+        // falls back to "_p" and the min-size pass uses THIS box's height, so
+        // the run wrote landscape-editor minimums into the portrait keys
+        // (main_item_* h 0.07 -> 0.2461) and left overlaps that then made
+        // every drag/resize fail the invalidCommit check. Wait for the
+        // binding: init()/bindPage() call recomputeSlots -> applyPositions.
+        if (!manager.isRailBound(this)) return
         if (width == 0 || height == 0) {
             if (waitingLogged < 5) {
                 waitingLogged++
@@ -415,9 +423,21 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         layoutRetries = 0
         val cw = canvasWf()
         val ch = canvasHf()
-        // Normalized minimums for this canvas: 60dp as a fraction of it.
-        val minW = minPx / cw
-        val minH = minPx / ch
+        // Normalized minimums: 60dp as a fraction of the REAL screen in the
+        // orientation this rail belongs to — NOT of this view. Edit dock can be
+        // a scaled box for the other orientation (a short box: 638px tall on a
+        // landscape phone), and a minimum derived from that box was huge
+        // (24.6% of height) and got baked into the stored rects. On a
+        // full-screen canvas (the dream, or the editor in the phone's own
+        // orientation) this is identical to the old result.
+        val dm = resources.displayMetrics
+        val longestPx = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val shortestPx = minOf(dm.widthPixels, dm.heightPixels).toFloat()
+        val designingLandscape = manager.railIsLandscape(this) ?: (width >= height)
+        val designW = if (designingLandscape) longestPx else shortestPx
+        val designH = if (designingLandscape) shortestPx else longestPx
+        val minW = (minPx / designW).coerceAtLeast(0.02f)
+        val minH = (minPx / designH).coerceAtLeast(0.02f)
 
         // R11-1: read every child's rect, sanitize it and resolve the WHOLE
         // layout in normalized space before a single child is positioned.
@@ -488,8 +508,8 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         for (k in views.indices) {
             val child = views[k]
             val r = resolved[k] ?: continue
-            var w = (r.w * cw).roundToInt().coerceAtLeast(minPx)
-            var h = (r.h * ch).roundToInt().coerceAtLeast(minPx)
+            var w = (r.w * cw).roundToInt().coerceAtLeast((minW * cw).roundToInt().coerceAtLeast(1))
+            var h = (r.h * ch).roundToInt().coerceAtLeast((minH * ch).roundToInt().coerceAtLeast(1))
             var l = (r.x * cw).roundToInt()
             var t = (r.y * ch).roundToInt()
             w = w.coerceAtMost(canvasW())
