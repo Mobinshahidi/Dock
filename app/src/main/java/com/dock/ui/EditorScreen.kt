@@ -574,7 +574,6 @@ fun EditorScreen(nav: NavHostController) {
                     }
                 }
             }
-        }
 
             // Zen exit: the only control left on screen while zen is on.
             if (zen) {
