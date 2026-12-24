@@ -268,6 +268,8 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     }
 
     private val tb = Rect()
+    /** (top+bottom)/2 of the current displayText ink: vertical centring offset. */
+    private var inkMid = 0f
 
     /** One look per digit slot (H1, H2, M1, M2); re-rolled on plug/unplug. */
     private val bfLooks = arrayOf(DigitLook(0), DigitLook(1), DigitLook(2), DigitLook(3))
@@ -596,7 +598,17 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         paint.alpha = 255
         paint.textAlign = Paint.Align.CENTER
 
-        val textY = cy - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2f
+        // Centre the GLYPH INK, not the font's ascent/descent band: fonts
+        // (especially custom display faces) have very different descenders and
+        // cap heights, so the metrics-based baseline left the digits visibly
+        // off-centre in the box, by a different amount per font and per box
+        // size. Horizontal too: the ink block, not the advance width, is what
+        // the eye centres.
+        val inkAdv = paint.measureText(displayText)
+        paint.getTextBounds(displayText, 0, displayText.length, tb)
+        inkMid = (tb.top + tb.bottom) / 2f
+        val textY = cy - inkMid
+        val cxInk = cx + inkAdv / 2f - (tb.left + tb.right) / 2f
 
         // Per-digit colour layer wins over the style colour for every style,
         // exactly like the settings preview (5 glyphs, 24h only — the preview
@@ -618,16 +630,16 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
                 }
                 else -> Unit
             }
-            drawPerDigit(canvas, cx, textY, cols)
+            drawPerDigit(canvas, cxInk, textY, cols)
             return
         }
 
         when (clockStyle) {
-            ClockStyle.DEFAULT -> drawPlain(canvas, cx, textY)
-            ClockStyle.MONO -> drawPlain(canvas, cx, textY)
-            ClockStyle.NEON -> drawNeon(canvas, cx, textY)
-            ClockStyle.GRADIENT -> drawGradient(canvas, cx, cy, textY)
-            ClockStyle.OUTLINE -> drawOutline(canvas, cx, textY)
+            ClockStyle.DEFAULT -> drawPlain(canvas, cxInk, textY)
+            ClockStyle.MONO -> drawPlain(canvas, cxInk, textY)
+            ClockStyle.NEON -> drawNeon(canvas, cxInk, textY)
+            ClockStyle.GRADIENT -> drawGradient(canvas, cxInk, cy, textY)
+            ClockStyle.OUTLINE -> drawOutline(canvas, cxInk, textY)
             ClockStyle.BUBBLE -> drawBubble(canvas)
         }
     }
@@ -801,6 +813,10 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         // these glyphs are laid out at `base`, so scale it the same way.
         var gap = base * 0.06f + digitSpacingPx * (base / clockSize.coerceAtLeast(1f))
         var colonW = base * 0.35f
+        // Gaps sit BETWEEN the items only: n digits -> n gaps (before the
+        // colon, after it and between the digits). The loop below consumes
+        // exactly these; it used to add one more trailing gap, so the run
+        // overflowed the width it was centred in and sat right of centre.
         var total = sumW + colonW + n * gap
         // wrap_content gives the view the box it asked for, but a parent with
         // an EXACTLY width (or an unusually wide run) can be narrower: shrink
@@ -834,15 +850,17 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
                 canvas, bfChars[i].toString(), look, color,
                 x + bfWidths[i] / 2f + sdx, cy + sdy, base, alpha,
             )
-            x += bfWidths[i] + gap
+            x += bfWidths[i]
             if (i + 1 == hourDigits) {
+                x += gap
                 val (cdx, cdy) = shakeOffset(phaseFor(2), clockSize * 0.06f * ampFor(2))
                 dotPaint.color = if (perDigit && cols != null) cols[2] else clockColor
                 dotPaint.alpha = alpha
                 canvas.drawCircle(x + colonW / 2f + cdx, cy - base * 0.18f + cdy, base * 0.065f, dotPaint)
                 canvas.drawCircle(x + colonW / 2f + cdx, cy + base * 0.18f + cdy, base * 0.065f, dotPaint)
-                x += colonW + gap
+                x += colonW
             }
+            if (i + 1 < n) x += gap
         }
     }
 
@@ -906,7 +924,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             canvas.drawText(prevText, baseX, baseY, paint)
             // Incoming: fade + scale-up pop.
             val scale = 0.82f + 0.18f * animFraction
-            val pivotY = baseY - clockSize * 0.33f
+            val pivotY = baseY + inkMid
             canvas.save()
             canvas.scale(scale, scale, baseX, pivotY)
             paint.alpha = (oldAlpha * animFraction).coerceIn(0f, 255f).toInt()
@@ -929,7 +947,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         paint.textAlign = Paint.Align.LEFT
         if (scale != 1f) {
             canvas.save()
-            canvas.scale(scale, scale, baseX, baseY - clockSize * 0.33f)
+            canvas.scale(scale, scale, baseX, baseY + inkMid)
         }
         val sp = digitSpacingPx
         val widths = FloatArray(text.length) { i -> paint.measureText(text[i].toString()) }
@@ -973,9 +991,8 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             draw()
             return
         }
-        val fm = paint.fontMetrics
         canvas.save()
-        canvas.scale(sx, sy, x + advance / 2f, textY + (fm.ascent + fm.descent) / 2f)
+        canvas.scale(sx, sy, x + advance / 2f, textY + inkMid)
         draw()
         canvas.restore()
     }
@@ -1005,7 +1022,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             paint.textAlign = Paint.Align.LEFT
             if (scale != 1f) {
                 canvas.save()
-                canvas.scale(scale, scale, baseX, baseY - clockSize * 0.33f)
+                canvas.scale(scale, scale, baseX, baseY + inkMid)
             }
             val sp = digitSpacingPx
             val widths = FloatArray(text.length) { i -> paint.measureText(text[i].toString()) }

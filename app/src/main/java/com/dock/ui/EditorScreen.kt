@@ -171,11 +171,9 @@ fun EditorScreen(nav: NavHostController) {
     var selectedChild by remember { mutableStateOf(-1) }
     // True while a drag/resize is in flight: the floating align card hides so it cannot cover the item.
     var interacting by remember { mutableStateOf(false) }
+    // Zen: canvas only, no toolbar or page row (portrait and landscape both).
+    var zen by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableStateOf(0) }
-    var snackbar by remember { mutableStateOf<String?>(null) }
-    fun toast(msg: String) {
-        snackbar = msg
-    }
 
     val editPages = remember(resumeTick) { PagesPrefs.editPageIds(prefs) }
     val pageNum = PagesPrefs.pageNumOf(selectedPageId)
@@ -189,11 +187,8 @@ fun EditorScreen(nav: NavHostController) {
 
     /** Quick-align the current selection to the page edges (see AlignRow). */
     fun align(horizontal: String?, vertical: String?, label: String) {
-        when (canvasRef?.alignSelected(horizontal, vertical)) {
-            WidgetCanvasLayout.AlignOutcome.MOVED -> toast("Aligned $label")
-            WidgetCanvasLayout.AlignOutcome.BLOCKED -> toast("Something is in the way")
-            else -> Unit // already there, or nothing selected
-        }
+        // No toast: Edit dock stays silent (no notifications at all).
+        canvasRef?.alignSelected(horizontal, vertical)
     }
 
     // Real orientation: the manager used to be told `false` here, so the editor
@@ -252,6 +247,7 @@ fun EditorScreen(nav: NavHostController) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
+        if (!zen) {
         // ---- Top bar ----
         // Compact (designing landscape, or the phone held landscape): ONE row
         // carries back, page chips, orientation and add — the canvas gets the
@@ -291,7 +287,6 @@ fun EditorScreen(nav: NavHostController) {
                                     if (!active) {
                                         selectedPageId = id
                                         selectedChild = -1
-                                        toast(pageLabel(id))
                                     }
                                 }
                                 .padding(horizontal = 12.dp),
@@ -328,7 +323,6 @@ fun EditorScreen(nav: NavHostController) {
                             .clickable {
                                 if (!active) {
                                     surfaceLandscape = land
-                                    toast("Designing $label layout")
                                 }
                             }
                             .padding(horizontal = 10.dp),
@@ -342,6 +336,7 @@ fun EditorScreen(nav: NavHostController) {
                     }
                 }
             }
+            CircleIconButton("fullscreen", iconColor = Dock.Ink) { zen = true }
             CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
         }
 
@@ -370,7 +365,6 @@ fun EditorScreen(nav: NavHostController) {
                                 if (!active) {
                                     selectedPageId = id
                                     selectedChild = -1
-                                    toast(pageLabel(id))
                                 }
                             },
                         contentAlignment = Alignment.Center,
@@ -385,6 +379,7 @@ fun EditorScreen(nav: NavHostController) {
             }
         }
 
+        }
         // ---- Canvas ----
         // Keyed on the page: the Main page's canvas carries the clock/date/
         // battery items as children, a widget page's does not, so a fresh
@@ -581,15 +576,19 @@ fun EditorScreen(nav: NavHostController) {
             }
         }
 
+            // Zen exit: the only control left on screen while zen is on.
+            if (zen) {
+                CircleIconButton(
+                    "fullscreen_exit",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                    iconColor = Dock.Ink,
+                ) { zen = false }
+            }
+        }
+
     }
 
-    DockSnackbar(
-        message = snackbar,
-        onDismiss = { snackbar = null },
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(horizontal = 16.dp, vertical = 16.dp)
-            .widthIn(max = 380.dp),
-    )
     }
 }
