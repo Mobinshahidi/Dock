@@ -1066,6 +1066,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                                     }
                                 )
                             if (selectable) pendingChild = idx else pendingEmpty = true
+                            Log.d(TAG, "downSlot idx=$idx selectable=$selectable pending=$pendingChild empty=$pendingEmpty")
                         }
                     }
                 }
@@ -1089,6 +1090,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             }
 
             MotionEvent.ACTION_UP -> {
+                Log.d(TAG, "touchUp pending=$pendingChild move=${moveChild != null} resize=${resizeChild != null} empty=$pendingEmpty")
                 val wasResize = resizeChild != null
                 val wasMove = moveChild != null
                 val movedChild = moveChild
