@@ -384,6 +384,13 @@ class WidgetHostManager private constructor(
         isStarted = false
         for (b in bindings.values.toList()) {
             for (i in 0 until slotCount) setHostView(b, i, null)
+            // The binding is about to be forgotten: take its slot containers
+            // off the rail too, or they pile up as dead children and steal the
+            // canvas's slotChild() indexing from the next binding.
+            for (i in 0 until MAX_SLOTS) {
+                b.slotViews[i]?.let { (it.parent as? ViewGroup)?.removeView(it) }
+                b.slotViews[i] = null
+            }
         }
         bindings.clear()
         binding = null
@@ -544,6 +551,19 @@ class WidgetHostManager private constructor(
             b.slotViews[i]?.let { b.rail.removeView(it) }
             b.slotViews[i] = null
         }
+        // stop() clears the binding map WITHOUT removing its slot containers
+        // from the rail, so a later init() created a second set: the old,
+        // empty containers stayed first in child order (the canvas positions
+        // those, they are GONE/empty) while the new ones holding the hosted
+        // widgets were never positioned and covered the whole page — the
+        // editor looked blank/full-screen and nothing could be selected.
+        // Sweep every stray container that is not tracked as a static item.
+        val strays = ArrayList<View>()
+        for (i in 0 until b.rail.childCount) {
+            val c = b.rail.getChildAt(i)
+            if (c is WidgetSlotLayout) strays += c
+        }
+        for (c in strays) b.rail.removeView(c)
 
         // The canvas positions slots from persisted normalized rects —
         // no row orientation, no fixed rail height, no weight layout.
