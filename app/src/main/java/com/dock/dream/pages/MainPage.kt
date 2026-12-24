@@ -37,6 +37,7 @@ class MainPage(context: Context, private val isLandscape: Boolean) : DreamPage {
 
     private val widgetManager = WidgetHostManager.getInstance(context)
     private val slideshow = PhotoSlideshowManager.getInstance(context)
+    private val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
 
     init {
         // Registration order matters: the items become this canvas's first
@@ -55,6 +56,10 @@ class MainPage(context: Context, private val isLandscape: Boolean) : DreamPage {
             view.findViewById<ImageView>(R.id.slideshow_back),
             view.findViewById(R.id.scrim_overlay),
         )
+        // Visibility before the first resolve: a hidden date or battery row
+        // must not reserve a rect (and a shown one must take part in the
+        // overlap check from the very first frame).
+        MainItems.applyVisibility(prefs, dateDisplay, batteryStatus, batteryIcon)
         widgetManager.bindPage(canvas, isLandscape, 1)
     }
 

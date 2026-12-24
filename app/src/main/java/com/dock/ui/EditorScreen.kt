@@ -259,6 +259,10 @@ fun EditorScreen(nav: NavHostController) {
                             canvas.registerItem(clock, MainItems.CLOCK, MainItems.rects(MainItems.CLOCK))
                             canvas.registerItem(date, MainItems.DATE, MainItems.rects(MainItems.DATE))
                             canvas.registerItem(batteryRow, MainItems.BATTERY, MainItems.rects(MainItems.BATTERY))
+                            // Same visibility rules as the dream, or the
+                            // battery row never joins the layout here.
+                            MainItems.applyVisibility(scopePrefs, date, batteryStatus, batteryIcon)
+                            canvas.reapply()
                             canvas.onItemsLaidOut = {
                                 MainItems.applySizes(
                                     canvas, clock, date, batteryStatus, batteryIcon,

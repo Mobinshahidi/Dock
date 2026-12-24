@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.view.View
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -257,6 +258,37 @@ object MainItems {
             floatArrayOf(0.04f, 0.66f, 0.30f, 0.16f)
         else -> floatArrayOf(0.54f, 0.55f, 0.38f, 0.07f) to
             floatArrayOf(0.36f, 0.66f, 0.20f, 0.16f)
+    }
+
+    /**
+     * Mirror the dream's visibility rules onto an editing surface: the date
+     * and the battery row are canvas items whose own visibility lives in
+     * prefs, and nothing outside the dream ever applies it — without this the
+     * battery row stayed GONE in Edit dock, so it never took part in the
+     * overlap resolve and a widget could be dropped straight onto its rect.
+     */
+    fun applyVisibility(
+        prefs: SharedPreferences,
+        date: TextClock?,
+        batteryStatus: TextView?,
+        batteryIcon: BatteryIconView?,
+    ) {
+        date?.visibility =
+            if (prefs.getBoolean("show_date", true)) View.VISIBLE else View.GONE
+        val batteryOn = prefs.getBoolean("battery_enabled", true)
+        val vis = if (batteryOn) View.VISIBLE else View.GONE
+        batteryStatus?.visibility = vis
+        batteryIcon?.visibility = vis
+        // The dream fills the readout from its battery receiver; the editor
+        // has no receiver, so seed it once from the sticky broadcast.
+        if (batteryOn && batteryStatus != null && batteryStatus.text.isNullOrBlank()) {
+            val sticky = batteryStatus.context.registerReceiver(
+                null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED),
+            )
+            val level = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) batteryStatus.text = "${level * 100 / scale}%"
+        }
     }
 
     /**
