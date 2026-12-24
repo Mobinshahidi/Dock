@@ -235,17 +235,17 @@ fun EditorScreen(nav: NavHostController) {
                 AndroidView(
                     factory = { c ->
                         val isMain = selectedPageId == PagesPrefs.ID_MAIN
-                        val canvas: WidgetCanvasLayout = if (isMain) {
-                            LayoutInflater.from(c)
-                                .inflate(R.layout.page_main, null)
-                                .findViewById(R.id.widget_rail)
-                        } else {
-                            WidgetCanvasLayout(c, null)
-                        }
-                        canvas.editAlways = true
-                        canvas.onAddRequest = { nav.navigate(pickerRoute) }
-                        canvas.onSelectionChanged = { selectedChild = it }
+                        // The factory must return a view with NO parent: on the
+                        // Main page the canvas is the INFLATED ROOT's child, so
+                        // handing that child straight to AndroidView made
+                        // addView throw "The specified child already has a
+                        // parent" and crash Edit dock on open.
+                        val canvas: WidgetCanvasLayout
+                        val host: android.view.View
                         if (isMain) {
+                            val root = LayoutInflater.from(c).inflate(R.layout.page_main, null)
+                            canvas = root.findViewById(R.id.widget_rail)
+                            host = root
                             val clock: com.dock.dream.AnimatedClockView =
                                 canvas.findViewById(R.id.clock_display)
                             val date: android.widget.TextClock =
@@ -264,9 +264,15 @@ fun EditorScreen(nav: NavHostController) {
                                     canvas, clock, date, batteryStatus, batteryIcon,
                                 )
                             }
+                        } else {
+                            canvas = WidgetCanvasLayout(c, null)
+                            host = canvas
                         }
+                        canvas.editAlways = true
+                        canvas.onAddRequest = { nav.navigate(pickerRoute) }
+                        canvas.onSelectionChanged = { selectedChild = it }
                         canvasRef = canvas
-                        canvas
+                        host
                     },
                     modifier = canvasModifier,
                 )
