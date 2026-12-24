@@ -4,7 +4,9 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -387,37 +389,76 @@ object MainItems {
             }
         }
 
+        // DATE: one line of text fitted to BOTH box dimensions and centred in
+        // the box. Measuring at a unit text size gives the exact ratio, so a
+        // wide box no longer gets text that only fits the height (clipped or
+        // top-left) and a narrow box shrinks cleanly instead of hanging out.
         canvas.itemRectPx(DATE)?.let { r ->
             val d = date ?: return@let
             if (r.width() <= 0f || r.height() <= 0f) return@let
-            // Text height is ~1.2x the text size; fill the box, then shrink
-            // to fit the width if the formatted date is wider than the rect.
-            val target = r.height() / 1.2f
-            d.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
             val text = d.text?.toString()?.takeIf { it.isNotBlank() } ?: "EEE · MMM d"
-            val measured = d.paint.measureText(text)
-            if (measured > 0f && measured > r.width()) {
-                d.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * r.width() / measured)
-            }
+            d.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1f)
+            val p = d.paint
+            val fm = p.fontMetrics
+            val relH = (fm.descent - fm.ascent + fm.leading).takeIf { it > 0f } ?: 1.2f
+            val relW = p.measureText(text).takeIf { it > 0f } ?: 1f
+            val size = minOf(r.height() / relH, r.width() / relW).coerceAtLeast(1f)
+            d.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            if (d.gravity != Gravity.CENTER) d.gravity = Gravity.CENTER
         }
 
+        // BATTERY: icon + gap + "100%" as ONE row that scales uniformly to fit
+        // the box in BOTH directions, centred. The old code sized text and
+        // icon from the box height alone with fixed dp margins, so a narrow
+        // box clipped the text and the icon swamped it; icon height now
+        // equals the text size (the old page had a 12dp icon beside 12sp
+        // text) and the gap scales with it.
         canvas.itemRectPx(BATTERY)?.let { r ->
             if (r.width() <= 0f || r.height() <= 0f) return@let
-            batteryStatus?.setTextSize(
-                TypedValue.COMPLEX_UNIT_PX,
-                (r.height() / 1.2f) * 0.8f,
-            )
+            val txt = batteryStatus
+            val label = txt?.text?.toString()?.takeIf { it.isNotBlank() } ?: "100%"
+            var relTextW = 0f
+            var relLineH = 1.2f
+            txt?.let { t ->
+                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 1f)
+                val fm = t.paint.fontMetrics
+                relLineH = (fm.descent - fm.ascent + fm.leading).takeIf { it > 0f } ?: 1.2f
+                relTextW = t.paint.measureText(label).coerceAtLeast(1f)
+            }
+            // Battery icon aspect (20 x 12) and the gap, both in text-size units.
+            val iconRelW = 20f / 12f
+            val gapRel = 0.4f
+            val relRowW = iconRelW + gapRel + relTextW
+            val size = minOf(r.height() / relLineH, r.width() / relRowW).coerceAtLeast(1f)
+            txt?.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            val iconH = size.roundToInt().coerceAtLeast(1)
+            val iconW = (iconH * iconRelW).roundToInt().coerceAtLeast(1)
             batteryIcon?.let { icon ->
-                // The icon keeps its 20x12dp aspect and sits at ~62% of the
-                // row height, so a taller rect grows both halves together.
-                val h = (r.height() * 0.62f).roundToInt()
-                    .coerceAtLeast((12 * icon.resources.displayMetrics.density).toInt())
-                val lp = icon.layoutParams ?: return@let
-                val w = (h * 20f / 12f).roundToInt()
-                if (lp.height != h || lp.width != w) {
-                    lp.height = h
-                    lp.width = w
-                    icon.layoutParams = lp
+                (icon.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    if (lp.width != iconW || lp.height != iconH || lp.marginStart != 0 ||
+                        lp.gravity != Gravity.CENTER_VERTICAL
+                    ) {
+                        lp.width = iconW
+                        lp.height = iconH
+                        lp.marginStart = 0
+                        lp.gravity = Gravity.CENTER_VERTICAL
+                        icon.layoutParams = lp
+                    }
+                }
+            }
+            txt?.let { t ->
+                (t.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    val gap = (size * gapRel).roundToInt().coerceAtLeast(0)
+                    if (lp.marginStart != gap || lp.gravity != Gravity.CENTER_VERTICAL) {
+                        lp.marginStart = gap
+                        lp.gravity = Gravity.CENTER_VERTICAL
+                        t.layoutParams = lp
+                    }
+                }
+                // Centre the whole row in its box.
+                (t.parent as? LinearLayout)?.let { row ->
+                    val g = Gravity.CENTER
+                    if (row.gravity != g) row.gravity = g
                 }
             }
         }
