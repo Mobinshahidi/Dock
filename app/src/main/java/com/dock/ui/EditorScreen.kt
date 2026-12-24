@@ -498,7 +498,9 @@ fun EditorScreen(nav: NavHostController) {
             // with the selection (it used to jump on every tap), and in
             // landscape the controls cost no vertical space at all. It hides
             // while a drag or resize is in flight so it cannot cover the item.
-            AnimatedVisibility(
+            // Explicit top-level call: inside the outer Column scope the
+            // ColumnScope overload is picked by implicit receiver.
+            androidx.compose.animation.AnimatedVisibility(
                 visible = selectedChild >= 0 && !interacting,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(140)),
