@@ -144,13 +144,13 @@ fun ClockScreen(nav: NavController) {
     // dream renders, so a slider move is exactly a box resize.
     val landscapeNow =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var clockPct by remember(resumeTick, landscapeNow) {
+    var clockSizePct by remember(resumeTick, landscapeNow) {
         mutableStateOf(MainItems.sizePercent(prefs, MainItems.CLOCK, landscapeNow))
     }
-    var datePct by remember(resumeTick, landscapeNow) {
+    var dateSizePct by remember(resumeTick, landscapeNow) {
         mutableStateOf(MainItems.sizePercent(prefs, MainItems.DATE, landscapeNow))
     }
-    var batteryPct by remember(resumeTick, landscapeNow) {
+    var batterySizePct by remember(resumeTick, landscapeNow) {
         mutableStateOf(MainItems.sizePercent(prefs, MainItems.BATTERY, landscapeNow))
     }
     var is24h by remember(resumeTick) {
@@ -453,13 +453,13 @@ fun ClockScreen(nav: NavController) {
                         // Clock size
                         SliderRow(
                             title = "Clock size",
-                            value = clockPct,
+                            value = clockSizePct,
                             onChange = {
-                                clockPct = it
+                                clockSizePct = it
                                 MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, clockPct)
+                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, clockSizePct)
                             },
                             range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
                         )
@@ -467,13 +467,13 @@ fun ClockScreen(nav: NavController) {
                         // Date size
                         SliderRow(
                             title = "Date size",
-                            value = datePct,
+                            value = dateSizePct,
                             onChange = {
-                                datePct = it
+                                dateSizePct = it
                                 MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, datePct)
+                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, dateSizePct)
                             },
                             range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
                         )
@@ -481,13 +481,13 @@ fun ClockScreen(nav: NavController) {
                         // Battery size
                         SliderRow(
                             title = "Battery size",
-                            value = batteryPct,
+                            value = batterySizePct,
                             onChange = {
-                                batteryPct = it
+                                batterySizePct = it
                                 MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, batteryPct)
+                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, batterySizePct)
                             },
                             range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
                         )
