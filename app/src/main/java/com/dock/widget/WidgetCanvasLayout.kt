@@ -120,6 +120,13 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     /** Selection callback: CHILD index (-1 = none), -items first, then slots. */
     var onSelectionChanged: ((Int) -> Unit)? = null
 
+    /**
+     * Fired true when a drag or resize starts, false when the gesture ends.
+     * Edit dock uses it to hide the floating align card while the finger is
+     * down so the card never covers the item being moved.
+     */
+    var onInteraction: ((Boolean) -> Unit)? = null
+
     /** Rect key of the selected child when it is a static item, else null. */
     fun itemKeyAt(childIndex: Int): String? =
         childAt(childIndex)?.let { itemRectKeys[it] }
@@ -857,6 +864,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun beginMove(child: View, x: Float, y: Float) {
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
         moveChild = child
+        onInteraction?.invoke(true)
         downX = x
         downY = y
         startL = lp.leftMargin
@@ -904,6 +912,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private fun beginResize(child: View, handle: Handle) {
         val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return
         resizeChild = child
+        onInteraction?.invoke(true)
         select(childIndexOf(child))
         edgeL = handle.l
         edgeR = handle.r
@@ -962,6 +971,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     }
 
     private fun clearGestureState() {
+        if (moveChild != null || resizeChild != null) onInteraction?.invoke(false)
         moveChild = null
         resizeChild = null
         pendingChild = -1

@@ -11,6 +11,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,6 +55,7 @@ import com.dock.widget.WidgetCanvasLayout
 import com.dock.widget.WidgetHostManager
 
 private val Pill = RoundedCornerShape(999.dp)
+private val Card12 = RoundedCornerShape(12.dp)
 
 private fun pageLabel(id: String): String =
     if (id == PagesPrefs.ID_MAIN) "Main" else "Page ${PagesPrefs.pageNumOf(id)}"
@@ -102,6 +105,37 @@ private fun AlignRow(
     }
 }
 
+/** Compact single-line group for the floating align card: caption + pills. */
+@Composable
+private fun AlignGroup(
+    title: String,
+    options: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    onAlign: (String) -> Unit,
+) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = DockType.bodySm, color = Dock.Mid)
+        options.forEach { (value, label) ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 32.dp)
+                    .clip(Pill)
+                    .background(Dock.Sunk)
+                    .border(1.dp, Dock.Rule, Pill)
+                    .clickable { onAlign(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = DockType.labelMd, color = Dock.Mid)
+            }
+        }
+    }
+}
+
 /**
  * "Edit dock" — run a page OUTSIDE the screensaver: the same free-form
  * canvas with the real hosted widgets and, on the Main page, the clock,
@@ -135,6 +169,8 @@ fun EditorScreen(nav: NavHostController) {
     var surfaceLandscape by remember(resumeTick) { mutableStateOf(deviceLandscape) }
     // Selection is a CHILD index: the static items come first, then the slots.
     var selectedChild by remember { mutableStateOf(-1) }
+    // True while a drag/resize is in flight: the floating align card hides so it cannot cover the item.
+    var interacting by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableStateOf(0) }
     var snackbar by remember { mutableStateOf<String?>(null) }
     fun toast(msg: String) {
@@ -165,6 +201,10 @@ fun EditorScreen(nav: NavHostController) {
     // showed an empty canvas in both orientations).
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Compact chrome: when the surface being designed is landscape (or the
+    // phone is held landscape, which is just as short). One toolbar row, the
+    // align controls float over the canvas instead of taking layout height.
+    val compact = surfaceLandscape || isLandscape
 
     // Bindings may have changed while we were away (picker flow or a removal
     // in Widget pages), and the page/scope switchers change which keys the
@@ -196,19 +236,78 @@ fun EditorScreen(nav: NavHostController) {
         if (manager.isEnabled()) manager.start() else manager.stop()
     }
 
+    // What the current selection is (the align card's caption + scope line).
+    val selSlot = remember(selectedChild, refreshTick, resumeTick) {
+        canvasRef?.slotIndexAt(selectedChild) ?: -1
+    }
+    val selName = remember(selectedChild, refreshTick) {
+        when (canvasRef?.itemKeyAt(selectedChild)) {
+            MainItems.CLOCK -> "Clock"
+            MainItems.DATE -> "Date"
+            MainItems.BATTERY -> "Battery"
+            null -> if (selectedChild >= 0) "Widget" else ""
+            else -> ""
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         // ---- Top bar ----
+        // Compact (designing landscape, or the phone held landscape): ONE row
+        // carries back, page chips, orientation and add — the canvas gets the
+        // height instead of the chrome. Portrait keeps the two-row layout.
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
         ) {
             CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
-            Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
-            Spacer(Modifier.weight(1f))
+            if (!compact) {
+                Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
+                Spacer(Modifier.weight(1f))
+            } else if (editPages.isNotEmpty()) {
+                // Page chips inline, scrollable when the row is narrow
+                // (portrait phone while designing the landscape surface).
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(Pill)
+                        .background(Dock.Sunk)
+                        .border(1.dp, Dock.Rule, Pill)
+                        .padding(3.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    editPages.forEach { id ->
+                        val active = id == selectedPageId
+                        Box(
+                            Modifier
+                                .heightIn(min = 32.dp)
+                                .clip(Pill)
+                                .background(if (active) Dock.Accent else Dock.Sunk)
+                                .clickable {
+                                    if (!active) {
+                                        selectedPageId = id
+                                        selectedChild = -1
+                                        toast(pageLabel(id))
+                                    }
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                pageLabel(id),
+                                style = DockType.labelMd,
+                                color = if (active) Dock.OnAccent else Dock.Mid,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             // Orientation switch (R6-1): design one orientation at a time,
             // independently of how the phone is currently held.
             Row(
@@ -247,9 +346,8 @@ fun EditorScreen(nav: NavHostController) {
         }
 
         // ---- Page switcher (R5-6): Main first, then the widget pages ----
-        // Always shown: with one page it still says which page you are editing
-        // and the "+" in the top bar adds widgets to it.
-        if (editPages.isNotEmpty()) {
+        // Portrait only — compact folds the chips into the top row.
+        if (!compact && editPages.isNotEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -387,77 +485,90 @@ fun EditorScreen(nav: NavHostController) {
                         canvas.editAlways = true
                         canvas.onAddRequest = { nav.navigate(pickerRoute) }
                         canvas.onSelectionChanged = { selectedChild = it }
+                        canvas.onInteraction = { interacting = it }
                         canvasRef = canvas
                         host
                     },
                     modifier = canvasModifier,
                 )
             }
-        }
 
-        // ---- What the current selection is ----
-        val selSlot = remember(selectedChild, refreshTick, resumeTick) {
-            canvasRef?.slotIndexAt(selectedChild) ?: -1
-        }
-        // What the selection is, for the Align row's caption (a widget slot
-        // reports null, so it falls through to "Widget").
-        val selName = remember(selectedChild, refreshTick) {
-            when (canvasRef?.itemKeyAt(selectedChild)) {
-                MainItems.CLOCK -> "Clock"
-                MainItems.DATE -> "Date"
-                MainItems.BATTERY -> "Battery"
-                null -> if (selectedChild >= 0) "Widget" else ""
-                else -> ""
-            }
-        }
-        if (selSlot >= 0) {
-            val scopeValue = remember(selSlot, refreshTick) {
-                hostManager.widgetScope(selSlot)
-            }
-            Text(
-                "This widget shows in " + when (scopeValue) {
-                    "p" -> "portrait"
-                    "l" -> "landscape"
-                    else -> "both orientations"
-                } + " · change it on the widget card in Widget pages",
-                style = DockType.bodySm,
-                color = Dock.Mid,
+            // ---- Quick align: floating card over the canvas ----
+            // Overlay, not a row in the page: the canvas height never changes
+            // with the selection (it used to jump on every tap), and in
+            // landscape the controls cost no vertical space at all. It hides
+            // while a drag or resize is in flight so it cannot cover the item.
+            AnimatedVisibility(
+                visible = selectedChild >= 0 && !interacting,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-            )
-        }
-
-        // ---- Quick align (horizontal / vertical) ----
-        AnimatedVisibility(
-            visible = selectedChild >= 0,
-            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-            exit = fadeOut(tween(160)) + shrinkVertically(tween(160)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(top = 14.dp, bottom = 10.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(bottom = 12.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Card12)
+                        .background(Dock.Panel.copy(alpha = 0.94f))
+                        .border(1.dp, Dock.Rule2, Card12)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    LabelCaps("Align")
-                    Text(selName, style = DockType.bodySm, color = Dock.AccentInk)
-                }
-                AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
-                    align(it, null, alignLabel(it))
-                }
-                AlignRow("Vertical", listOf("t" to "Top", "m" to "Middle", "b" to "Bottom")) {
-                    align(null, it, alignLabel(it))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        LabelCaps("Align")
+                        Text(selName, style = DockType.bodySm, color = Dock.AccentInk)
+                    }
+                    if (compact) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AlignGroup(
+                                "H",
+                                listOf("l" to "Left", "c" to "Center", "r" to "Right"),
+                                Modifier.weight(1f),
+                            ) {
+                                align(it, null, alignLabel(it))
+                            }
+                            AlignGroup(
+                                "V",
+                                listOf("t" to "Top", "m" to "Middle", "b" to "Bottom"),
+                                Modifier.weight(1f),
+                            ) {
+                                align(null, it, alignLabel(it))
+                            }
+                        }
+                    } else {
+                        AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
+                            align(it, null, alignLabel(it))
+                        }
+                        AlignRow("Vertical", listOf("t" to "Top", "m" to "Middle", "b" to "Bottom")) {
+                            align(null, it, alignLabel(it))
+                        }
+                    }
+                    if (selSlot >= 0) {
+                        val scopeValue = remember(selSlot, refreshTick) {
+                            hostManager.widgetScope(selSlot)
+                        }
+                        Text(
+                            "Shows in " + when (scopeValue) {
+                                "p" -> "portrait"
+                                "l" -> "landscape"
+                                else -> "both orientations"
+                            } + " · change it on the widget card in Widget pages",
+                            style = DockType.bodySm,
+                            color = Dock.Mid,
+                        )
+                    }
                 }
             }
         }
 
-        // ---- Apply this layout to both orientations (R5-3) ---- removed: one
-        // orientation is designed at a time (R6-1), the button only confused.
     }
 
     DockSnackbar(
