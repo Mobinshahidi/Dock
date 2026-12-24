@@ -173,6 +173,11 @@ fun EditorScreen(nav: NavHostController) {
     var interacting by remember { mutableStateOf(false) }
     // Zen: canvas only, no toolbar or page row (portrait and landscape both).
     var zen by remember { mutableStateOf(false) }
+    // Align bar: starts as a hamburger pill at the bottom, expands on tap.
+    // Any change of selection collapses it again (tap another item, or tap
+    // empty canvas -> selection cleared -> pill disappears).
+    var alignOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedChild) { alignOpen = false }
     var refreshTick by remember { mutableStateOf(0) }
 
     val editPages = remember(resumeTick) { PagesPrefs.editPageIds(prefs) }
@@ -336,7 +341,7 @@ fun EditorScreen(nav: NavHostController) {
                     }
                 }
             }
-            CircleIconButton("fullscreen", iconColor = Dock.Ink) { zen = true }
+            CircleIconButton("self_improvement", iconColor = Dock.Ink) { zen = true }
             CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
         }
 
@@ -495,82 +500,94 @@ fun EditorScreen(nav: NavHostController) {
             // while a drag or resize is in flight so it cannot cover the item.
             // Explicit top-level call: inside the outer Column scope the
             // ColumnScope overload is picked by implicit receiver.
-            // Anchor to the side away from the selection: an item sitting near
-            // the bottom (the date/battery usually are) would otherwise be
-            // covered by the card. Below 62% of the canvas -> card on top.
-            val selBottomFrac = remember(selectedChild, refreshTick, resumeTick) {
-                val r = canvasRef?.selectedRectPx()
-                val h = canvasRef?.height ?: 0
-                if (r != null && h > 0) r.bottom / h else 0f
-            }
-            val cardAlign =
-                if (selBottomFrac > 0.62f) Alignment.TopCenter else Alignment.BottomCenter
+            // ---- Quick align: bottom-centre, hamburger first ----
+            // Collapsed it is one 48dp round button with a menu (three lines)
+            // icon; tapping it expands the full card above the button. It
+            // hides while a drag or resize is in flight and whenever nothing
+            // is selected. (No flip to the top any more: the button is small
+            // and the user opens the card only when they want it.)
             androidx.compose.animation.AnimatedVisibility(
                 visible = selectedChild >= 0 && !interacting,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(140)),
                 modifier = Modifier
-                    .align(cardAlign)
+                    .align(Alignment.BottomCenter)
                     .padding(horizontal = 12.dp)
                     .padding(vertical = 12.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(Card12)
-                        .background(Dock.Panel.copy(alpha = 0.94f))
-                        .border(1.dp, Dock.Rule2, Card12)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                if (!alignOpen) {
+                    CircleIconButton("menu", iconColor = Dock.Ink) { alignOpen = true }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(Card12)
+                            .background(Dock.Panel.copy(alpha = 0.94f))
+                            .border(1.dp, Dock.Rule2, Card12)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        LabelCaps("Align")
-                        Text(selName, style = DockType.bodySm, color = Dock.AccentInk)
-                    }
-                    if (compact) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            AlignGroup(
-                                "H",
-                                listOf("l" to "Left", "c" to "Center", "r" to "Right"),
-                                Modifier.weight(1f),
+                            LabelCaps("Align")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(selName, style = DockType.bodySm, color = Dock.AccentInk)
+                                Box(
+                                    Modifier
+                                        .size(32.dp)
+                                        .clip(Pill)
+                                        .clickable { alignOpen = false },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SymbolsIcon("keyboard_arrow_down", size = 20.dp, color = Dock.Mid)
+                                }
+                            }
+                        }
+                        if (compact) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                AlignGroup(
+                                    "H",
+                                    listOf("l" to "Left", "c" to "Center", "r" to "Right"),
+                                    Modifier.weight(1f),
+                                ) {
+                                    align(it, null, alignLabel(it))
+                                }
+                                AlignGroup(
+                                    "V",
+                                    listOf("t" to "Top", "m" to "Middle", "b" to "Bottom"),
+                                    Modifier.weight(1f),
+                                ) {
+                                    align(null, it, alignLabel(it))
+                                }
+                            }
+                        } else {
+                            AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
                                 align(it, null, alignLabel(it))
                             }
-                            AlignGroup(
-                                "V",
-                                listOf("t" to "Top", "m" to "Middle", "b" to "Bottom"),
-                                Modifier.weight(1f),
-                            ) {
+                            AlignRow("Vertical", listOf("t" to "Top", "m" to "Middle", "b" to "Bottom")) {
                                 align(null, it, alignLabel(it))
                             }
                         }
-                    } else {
-                        AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
-                            align(it, null, alignLabel(it))
+                        if (selSlot >= 0) {
+                            val scopeValue = remember(selSlot, refreshTick) {
+                                hostManager.widgetScope(selSlot)
+                            }
+                            Text(
+                                "Shows in " + when (scopeValue) {
+                                    "p" -> "portrait"
+                                    "l" -> "landscape"
+                                    else -> "both orientations"
+                                } + " · change it on the widget card in Widget pages",
+                                style = DockType.bodySm,
+                                color = Dock.Mid,
+                            )
                         }
-                        AlignRow("Vertical", listOf("t" to "Top", "m" to "Middle", "b" to "Bottom")) {
-                            align(null, it, alignLabel(it))
-                        }
-                    }
-                    if (selSlot >= 0) {
-                        val scopeValue = remember(selSlot, refreshTick) {
-                            hostManager.widgetScope(selSlot)
-                        }
-                        Text(
-                            "Shows in " + when (scopeValue) {
-                                "p" -> "portrait"
-                                "l" -> "landscape"
-                                else -> "both orientations"
-                            } + " · change it on the widget card in Widget pages",
-                            style = DockType.bodySm,
-                            color = Dock.Mid,
-                        )
                     }
                 }
             }
@@ -578,7 +595,7 @@ fun EditorScreen(nav: NavHostController) {
             // Zen exit: the only control left on screen while zen is on.
             if (zen) {
                 CircleIconButton(
-                    "fullscreen_exit",
+                    "visibility",
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp),
