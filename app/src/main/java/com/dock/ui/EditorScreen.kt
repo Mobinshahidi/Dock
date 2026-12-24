@@ -500,14 +500,24 @@ fun EditorScreen(nav: NavHostController) {
             // while a drag or resize is in flight so it cannot cover the item.
             // Explicit top-level call: inside the outer Column scope the
             // ColumnScope overload is picked by implicit receiver.
+            // Anchor to the side away from the selection: an item sitting near
+            // the bottom (the date/battery usually are) would otherwise be
+            // covered by the card. Below 62% of the canvas -> card on top.
+            val selBottomFrac = remember(selectedChild, refreshTick, resumeTick) {
+                val r = canvasRef?.selectedRectPx()
+                val h = canvasRef?.height ?: 0
+                if (r != null && h > 0) r.bottom / h else 0f
+            }
+            val cardAlign =
+                if (selBottomFrac > 0.62f) Alignment.TopCenter else Alignment.BottomCenter
             androidx.compose.animation.AnimatedVisibility(
                 visible = selectedChild >= 0 && !interacting,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(140)),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(cardAlign)
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(vertical = 12.dp),
             ) {
                 Column(
                     modifier = Modifier

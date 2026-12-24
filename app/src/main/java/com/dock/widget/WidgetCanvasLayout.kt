@@ -135,6 +135,13 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     fun slotIndexAt(childIndex: Int): Int =
         childAt(childIndex)?.let { slotIndexOf(it) } ?: -1
 
+    /** Bounds of the selected child in canvas pixels, or null when none. */
+    fun selectedRectPx(): RectF? {
+        val c = childAt(selectedChild) ?: return null
+        if (!participates(c)) return null
+        return RectF(c.left.toFloat(), c.top.toFloat(), c.right.toFloat(), c.bottom.toFloat())
+    }
+
     private var selectedChild = -1
 
     private fun select(childIndex: Int) {
