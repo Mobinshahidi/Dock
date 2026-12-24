@@ -988,6 +988,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                Log.d(TAG, "interceptDown x=${ev.x} y=${ev.y} edit=${editActive()}")
                 downX = ev.x
                 downY = ev.y
                 // A tap on the widget that is already selected belongs to that
@@ -1038,6 +1039,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                Log.d(TAG, "touchDown x=${ev.x} y=${ev.y} edit=${editActive()} children=$childCount w=$width h=$height")
                 downX = ev.x
                 downY = ev.y
                 pendingChild = -1
