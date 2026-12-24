@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -116,10 +115,10 @@ internal fun normalizeHex(value: String): String {
 // ---------------------------------------------------------------------------
 
 /**
- * Clock — sticky preview hero, style carousel, Place clock presets,
- * typography, color rows with hex drawers and behavior switches. The
- * position chips and the clock/date size sliders are gone: the canvas rect
- * owns position and size now.
+ * Clock — sticky preview hero, style carousel, typography, color rows with
+ * hex drawers and behavior switches. Position, the clock/date size sliders,
+ * Place clock and digit weight are all gone: the canvas rect owns position
+ * and size, and Edit dock is where you place things.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -137,9 +136,6 @@ fun ClockScreen(nav: NavController) {
     }
     var digitSpacing by remember(resumeTick) {
         mutableStateOf(prefs.getInt("clock_digit_spacing", 0))
-    }
-    var digitWeight by remember(resumeTick) {
-        mutableStateOf(prefs.getString("clock_digit_weight", "normal") ?: "normal")
     }
     var is24h by remember(resumeTick) {
         mutableStateOf(prefs.getBoolean(getString(com.dock.R.string.pref_key_clock_24h), true))
@@ -220,55 +216,6 @@ fun ClockScreen(nav: NavController) {
     }
 
     fun toast(msg: String) { snackbar = msg }
-
-    // Which orientation the phone is in right now: "Place clock" writes the
-    // rect for THIS orientation only — the dream and Edit dock key the same
-    // `main_item_clock_p/_l` rects, so the other orientation keeps its own.
-    val clockLandscape =
-        LocalConfiguration.current.orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
-
-    /** Quick-place helper on top of the free drag: writes the clock's box. */
-    fun placeClock(vertical: String, horizontal: String) {
-        val suffix = if (clockLandscape) "_l" else "_p"
-        fun readRect(base: String): FloatArray? =
-            prefs.getString(base + suffix, null)
-                ?.split(",")?.mapNotNull { it.toFloatOrNull() }
-                ?.takeIf { it.size == 4 }?.toFloatArray()
-        fun writeRect(base: String, r: FloatArray) {
-            // Locale.ROOT: this string is read back with toFloatOrNull.
-            prefs.edit().putString(
-                base + suffix,
-                "%.4f,%.4f,%.4f,%.4f".format(Locale.ROOT, r[0], r[1], r[2], r[3]),
-            ).apply()
-        }
-        fun defaults(base: String): FloatArray =
-            if (clockLandscape) MainItems.rects(base).second else MainItems.rects(base).first
-
-        val margin = 0.05f
-        val cur = readRect(MainItems.CLOCK) ?: defaults(MainItems.CLOCK)
-        val w = cur[2].coerceAtMost(1f - 2 * margin)
-        val h = cur[3].coerceAtMost(1f - 2 * margin)
-        val x = when (horizontal) {
-            "left" -> margin
-            "right" -> 1f - margin - w
-            else -> (1f - w) / 2f
-        }
-        val y = if (vertical == "top") margin else 1f - margin - h
-        writeRect(MainItems.CLOCK, floatArrayOf(x, y, w, h))
-
-        // Date and battery follow the clock: just below it when it sits at
-        // the top, just above it when it sits at the bottom.
-        val gap = 0.03f
-        val dCur = readRect(MainItems.DATE) ?: defaults(MainItems.DATE)
-        val bCur = readRect(MainItems.BATTERY) ?: defaults(MainItems.BATTERY)
-        val rowH = maxOf(dCur[3], bCur[3])
-        val rowY = (if (vertical == "top") y + h + gap else y - gap - rowH)
-            .coerceIn(0f, 1f - rowH)
-        writeRect(MainItems.DATE, floatArrayOf(dCur[0], rowY, dCur[2], dCur[3]))
-        writeRect(MainItems.BATTERY, floatArrayOf(bCur[0], rowY, bCur[2], bCur[3]))
-        toast("Clock placed $vertical $horizontal")
-    }
 
     Box(Modifier.fillMaxSize().background(Dock.Bg)) {
         LazyColumn(
@@ -468,49 +415,6 @@ fun ClockScreen(nav: NavController) {
                 }
             }
 
-            // ---- Place clock (quick-place over the free drag) ----
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        LabelCaps("Place clock")
-                        Text(
-                            "Quick place · Edit dock for free drag",
-                            style = DockType.bodySm,
-                            color = Dock.Mid,
-                        )
-                    }
-                    listOf("top" to "Top", "bottom" to "Bottom").forEach { (v, vLabel) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                "left" to "Left",
-                                "center" to "Center",
-                                "right" to "Right",
-                            ).forEach { (h, hLabel) ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 40.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Dock.Sunk)
-                                        .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
-                                        .clickable { placeClock(v, h) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        "$vLabel $hLabel",
-                                        style = DockType.labelMd,
-                                        color = Dock.Mid,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // ---- Typography ----
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -543,61 +447,6 @@ fun ClockScreen(nav: NavController) {
                             },
                             range = -10f..60f,
                         )
-                        Divider()
-                        // Digit weight — Light / Normal / Bold (R4-5)
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Digit weight", style = DockType.titleMd, color = Dock.Ink)
-                                Text(
-                                    when (digitWeight) {
-                                        "light" -> "Light"
-                                        "bold" -> "Bold"
-                                        else -> "Normal"
-                                    },
-                                    style = DockType.bodySm,
-                                    color = Dock.Mid,
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                listOf(
-                                    "light" to "Light", "normal" to "Normal", "bold" to "Bold",
-                                ).forEach { (value, label) ->
-                                    val active = value == digitWeight
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 36.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(if (active) Dock.AccentSoft else Dock.Sunk)
-                                            .border(
-                                                1.dp,
-                                                if (active) Dock.Accent else Dock.Rule,
-                                                RoundedCornerShape(999.dp),
-                                            )
-                                            .clickable {
-                                                digitWeight = value
-                                                prefs.edit()
-                                                    .putString("clock_digit_weight", value)
-                                                    .apply()
-                                                toast("Weight: $label")
-                                            }
-                                            .padding(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            label,
-                                            style = DockType.labelMd,
-                                            color = if (active) Dock.AccentInk else Dock.Mid,
-                                        )
-                                    }
-                                }
-                            }
-                        }
                         Divider()
                         // Font family chips
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

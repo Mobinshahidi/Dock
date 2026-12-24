@@ -949,6 +949,10 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
                 lp.leftMargin = rectL
                 lp.topMargin = rectT
                 child.layoutParams = lp
+                // Re-derive the item sizes from the new box WHILE the finger
+                // is still down: the clock glyphs have to grow with the box as
+                // he drags, not only when he lets go.
+                onItemsLaidOut?.invoke()
             }
         }
         invalidate()

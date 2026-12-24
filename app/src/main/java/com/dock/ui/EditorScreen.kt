@@ -2,6 +2,12 @@ package com.dock.ui
 
 import android.content.res.Configuration
 import android.view.LayoutInflater
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavHostController
 import androidx.preference.PreferenceManager
 import com.dock.R
+import com.dock.slideshow.PhotoSlideshowManager
 import com.dock.ui.theme.Dock
 import com.dock.ui.theme.DockType
 import com.dock.widget.WidgetCanvasLayout
@@ -139,6 +147,10 @@ fun EditorScreen(nav: NavHostController) {
 
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
 
+    // The photo background belongs to the Main page: the view factory inits
+    // it (the factory owns the views), these two effects run the cycle.
+    val editorSlideshow = remember { mutableStateOf<PhotoSlideshowManager?>(null) }
+
     /** Quick-align the current selection to the page edges (see AlignRow). */
     fun align(horizontal: String?, vertical: String?, label: String) {
         when (canvasRef?.alignSelected(horizontal, vertical)) {
@@ -162,6 +174,19 @@ fun EditorScreen(nav: NavHostController) {
             hostManager.stop()
             hostManager.init(it, surfaceLandscape, editingSurface = true, pageNum = pageNum)
             hostManager.start()
+        }
+    }
+
+    // Stop the cycle when we leave the Main page or leave Edit dock. Declared
+    // BEFORE the start effect, so a page switch always stops first and only
+    // then decides whether the new page wants it running.
+    DisposableEffect(selectedPageId) {
+        onDispose { editorSlideshow.value?.stop() }
+    }
+    LaunchedEffect(selectedPageId) {
+        if (selectedPageId == PagesPrefs.ID_MAIN) {
+            val manager = editorSlideshow.value ?: return@LaunchedEffect
+            if (manager.isEnabled()) manager.start()
         }
     }
 
@@ -333,6 +358,17 @@ fun EditorScreen(nav: NavHostController) {
                             // battery row never joins the layout here.
                             MainItems.applyVisibility(scopePrefs, date, batteryStatus, batteryIcon)
                             canvas.reapply()
+                            // Photo background: the dream starts it on the
+                            // Main page, and so does Edit dock — what he picks
+                            // in Background is what he arranges against here.
+                            val bgManager = PhotoSlideshowManager.getInstance(c)
+                            bgManager.init(
+                                root.findViewById<android.widget.ImageView>(R.id.slideshow_front),
+                                root.findViewById<android.widget.ImageView>(R.id.slideshow_back),
+                                root.findViewById(R.id.scrim_overlay),
+                            )
+                            bgManager.applyPrefs(scopePrefs)
+                            editorSlideshow.value = bgManager
                             canvas.onItemsLaidOut = {
                                 MainItems.applySizes(
                                     canvas, clock, date, batteryStatus, batteryIcon,
@@ -357,37 +393,27 @@ fun EditorScreen(nav: NavHostController) {
         val selSlot = remember(selectedChild, refreshTick, resumeTick) {
             canvasRef?.slotIndexAt(selectedChild) ?: -1
         }
-        val selItem = remember(selectedChild, refreshTick, resumeTick) {
-            canvasRef?.itemKeyAt(selectedChild)
-        }
-        when {
-            selSlot >= 0 -> {
-                val scopeValue = remember(selSlot, refreshTick) {
-                    hostManager.widgetScope(selSlot)
-                }
-                Text(
-                    "This widget shows in " + when (scopeValue) {
-                        "p" -> "portrait"
-                        "l" -> "landscape"
-                        else -> "both orientations"
-                    } + " · change it on the widget card in Widget pages",
-                    style = DockType.bodySm,
-                    color = Dock.Mid,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 8.dp),
-                )
+        // What the selection is, for the Align row's caption (a widget slot
+        // reports null, so it falls through to "Widget").
+        val selName = remember(selectedChild, refreshTick) {
+            when (canvasRef?.itemKeyAt(selectedChild)) {
+                MainItems.CLOCK -> "Clock"
+                MainItems.DATE -> "Date"
+                MainItems.BATTERY -> "Battery"
+                null -> if (selectedChild >= 0) "Widget" else ""
+                else -> ""
             }
-            selItem != null -> Text(
-                when (selItem) {
-                    MainItems.CLOCK ->
-                        "Clock · drag to move, handles to resize · style and colours live in Clock settings"
-                    MainItems.DATE ->
-                        "Date · drag to move, handles to resize · its box sets the size"
-                    else ->
-                        "Battery · drag to move, handles to resize · its box sets the size"
-                },
+        }
+        if (selSlot >= 0) {
+            val scopeValue = remember(selSlot, refreshTick) {
+                hostManager.widgetScope(selSlot)
+            }
+            Text(
+                "This widget shows in " + when (scopeValue) {
+                    "p" -> "portrait"
+                    "l" -> "landscape"
+                    else -> "both orientations"
+                } + " · change it on the widget card in Widget pages",
                 style = DockType.bodySm,
                 color = Dock.Mid,
                 modifier = Modifier
@@ -398,20 +424,22 @@ fun EditorScreen(nav: NavHostController) {
         }
 
         // ---- Quick align (horizontal / vertical) ----
-        if (selectedChild >= 0) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+        AnimatedVisibility(
+            visible = selectedChild >= 0,
+            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(160)) + shrinkVertically(tween(160)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     LabelCaps("Align")
-                    Text("to the page", style = DockType.bodySm, color = Dock.Mid)
+                    Text(selName, style = DockType.bodySm, color = Dock.AccentInk)
                 }
                 AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
                     align(it, null, alignLabel(it))

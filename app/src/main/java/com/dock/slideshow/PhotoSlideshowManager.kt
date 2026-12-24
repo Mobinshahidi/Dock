@@ -2,6 +2,7 @@ package com.dock.slideshow
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Handler
@@ -131,6 +132,23 @@ class PhotoSlideshowManager private constructor(
     }
 
     fun isEnabled(): Boolean = isEnabled
+
+    /**
+     * Push the Background settings (on/off plus the photo cycle) into this
+     * manager. The dream and Edit dock both call it before start(), so the
+     * screensaver and the editor show the same background instead of the
+     * editor running on the manager's own default of "enabled, no photos".
+     */
+    fun applyPrefs(prefs: SharedPreferences) {
+        setEnabled(prefs.getBoolean("slideshow_enabled", true))
+        val raw = prefs.getString("slideshow_photo_uris", "") ?: ""
+        setPhotoUris(
+            raw.split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .map(Uri::parse),
+        )
+    }
 
     // ------------------------------------------------------------------
     // Private implementation
