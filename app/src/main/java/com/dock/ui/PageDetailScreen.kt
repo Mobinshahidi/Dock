@@ -65,7 +65,7 @@ private data class PendingBind(
 private data class RemoveTarget(val slot: Int, val label: String)
 
 /**
- * Page Detail — one widget page's three slots: bound cards with size weight
+ * Page Detail — one widget page's four slots: bound cards with size weight
  * (S/M/L), empty states with Add, the in-app picker (installed providers),
  * bind-consent round trip and confirmation dialogs. Byte-for-byte from the
  * Stitch screen "Page Detail — Widgets".
@@ -85,7 +85,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
     }
     // External changes (classic settings, bind consent) refresh on resume.
     val resumeTick = rememberResumeTick()
-    // First edit syncs the rail to the redesign's fixed3-slot model.
+    // First edit syncs the rail to the redesign's fixed 4-slot model.
     remember { WidgetSlots.ensureRail(ctx) }
     var slots by remember(resumeTick, pageIdState) { mutableStateOf(loadSlots(ctx, pageNum)) }
     val widgetPages = remember(resumeTick) { PagesPrefs.widgetIds(prefs) }
@@ -171,7 +171,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Page $displayNum · Widgets", style = DockType.headlineLg, color = Dock.Ink)
                     Text(
-                        "$bound of 3 widgets bound · Display-only when locked",
+                        "$bound of 4 widgets bound · Display-only when locked",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                     )
@@ -235,7 +235,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
                         Text("How pages work", style = DockType.titleMd, color = Dock.Ink)
                     }
                     Text(
-                        "Each page holds up to 3 widgets. Swipe left or right on the " +
+                        "Each page holds up to 4 widgets. Swipe left or right on the " +
                             "screensaver to move between pages. Clock and Photos are " +
                             "full-screen pages you can include from the Pages list. " +
                             "Size and place widgets yourself with Edit dock — there is " +
@@ -273,7 +273,7 @@ fun PageDetailScreen(pageId: String, nav: NavController) {
 
             // ---- Slots ----
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelCaps("Widget slots (max 3)")
+                LabelCaps("Widget slots (max 4)")
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     slots.forEachIndexed { index, view ->
                         if (view.slot.provider == null) {
@@ -675,7 +675,7 @@ private fun loadIcon(
 
 private fun loadSlots(ctx: android.content.Context, pageNum: Int): List<SlotView> {
     val pm = ctx.packageManager
-    return (0 until 3).map { index ->
+    return (0 until 4).map { index ->
         val slot = WidgetSlots.read(ctx, pageNum, index)
         val info = if (slot.appWidgetId != -1) {
             WidgetSlots.providerInfo(ctx, slot.appWidgetId)

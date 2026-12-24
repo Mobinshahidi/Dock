@@ -19,12 +19,12 @@ import androidx.preference.PreferenceManager
 import com.dock.R
 
 /**
- * WidgetHostManager — manages AppWidgetHost with 1–3 slots.
+ * WidgetHostManager — manages AppWidgetHost with 1–4 slots.
  *
  * Responsibilities:
  * - Create and manage AppWidgetHost + AppWidgetHostView instances
  * - Launch widget picker (ACTION_APPWIDGET_PICK)
- * - Add/remove/reorder slots per user config (1-3 slots)
+ * - Add/remove/reorder slots per user config (1-4 slots)
  * - Style each slot: rounded corners, @color/bg_surface background, no shadows
  * - When widgets_enabled=false: hide rail and slot containers
  * - Release widget host on dream stop to avoid leaks
@@ -44,7 +44,7 @@ class WidgetHostManager private constructor(
     companion object {
         private const val TAG = "WidgetHostManager"
         private const val HOST_ID = 0xD0CC // "Dock"
-        private const val MAX_SLOTS = 3
+        private const val MAX_SLOTS = 4
         private const val PREFS_NAME = "dock_widget_prefs"
         private const val PREFS_KEY_SLOT_COUNT = "widget_slot_count"
         private const val PREFS_KEY_SLOT_PREFIX = "widget_slot_"
@@ -261,7 +261,7 @@ class WidgetHostManager private constructor(
      */
     fun pageHasWidget(context: Context, pageNum: Int, isLandscape: Boolean): Boolean {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        for (i in 0 until 3) {
+        for (i in 0 until MAX_SLOTS) {
             val base = if (pageNum == 1) "${PREFS_KEY_SLOT_PREFIX}$i" else "page${pageNum}_slot$i"
             if (p.getString("${base}_provider", null) == null) continue
             val scope = p.getString(
@@ -747,7 +747,10 @@ class WidgetHostManager private constructor(
 
     private fun loadPersistedState() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        slotCount = prefs.getInt(PREFS_KEY_SLOT_COUNT, 1).coerceIn(1, MAX_SLOTS)
+        // The rail is always the full 4 slots: the redesign has no slot-count
+        // UI any more, an unbound slot renders GONE, and one stored count used
+        // to leave this binding at 3 while the settings promised 4.
+        slotCount = MAX_SLOTS
         isEnabled = prefs.getBoolean(PREFS_KEY_ENABLED, true)
     }
 

@@ -104,7 +104,7 @@ object WidgetSlots {
     }
 
     fun boundCount(context: Context, pageNum: Int): Int =
-        (0 until 3).count { read(context, pageNum, it).provider != null }
+        (0 until 4).count { read(context, pageNum, it).provider != null }
 
     fun allocateId(context: Context): Int =
         WidgetHostManager.getInstance(context).allocateId()
@@ -131,7 +131,7 @@ object WidgetSlots {
     }
 
     /**
-     * The redesign always runs the full 3-slot rail with widgets enabled —
+     * The redesign always runs the full 4-slot rail with widgets enabled —
      * classic's "Number of slots" / "Widgets" switches no longer have a UI,
      * so sync them the first time a page is edited.
      */
@@ -139,13 +139,13 @@ object WidgetSlots {
         val p = prefs(context)
         val count = p.getInt("widget_slot_count", 1)
         val enabled = p.getBoolean("widgets_enabled", true)
-        if (count == 3 && enabled) return
+        if (count == 4 && enabled) return
         p.edit()
-            .putInt("widget_slot_count", 3)
+            .putInt("widget_slot_count", 4)
             .putBoolean("widgets_enabled", true)
             .apply()
         val manager = WidgetHostManager.getInstance(context)
-        if (count != 3) manager.setSlotCount(3)
+        if (count != 4) manager.setSlotCount(4)
         if (!enabled) manager.setEnabled(true)
     }
 }
