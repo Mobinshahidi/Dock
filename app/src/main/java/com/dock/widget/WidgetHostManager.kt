@@ -54,7 +54,7 @@ class WidgetHostManager private constructor(
          * Smallest accepted rect, as a fraction of the canvas — the stored
          * form of the layout's 60dp minimum (R11-1).
          */
-        private const val MIN_N = 0.05f
+        private const val MIN_N = 0.02f
         private const val PREFS_KEY_ENABLED = "widgets_enabled"
 
         @Volatile private var INSTANCE: WidgetHostManager? = null

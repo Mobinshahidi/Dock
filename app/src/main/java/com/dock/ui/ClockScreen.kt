@@ -42,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,6 +138,20 @@ fun ClockScreen(nav: NavController) {
     }
     var digitSpacing by remember(resumeTick) {
         mutableStateOf(prefs.getInt("clock_digit_spacing", 0))
+    }
+    // Size sliders: scale each canvas item's box for the phone's current
+    // orientation — the same `main_item_*` rects Edit dock drags and the
+    // dream renders, so a slider move is exactly a box resize.
+    val landscapeNow =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var clockPct by remember(resumeTick, landscapeNow) {
+        mutableStateOf(MainItems.sizePercent(prefs, MainItems.CLOCK, landscapeNow))
+    }
+    var datePct by remember(resumeTick, landscapeNow) {
+        mutableStateOf(MainItems.sizePercent(prefs, MainItems.DATE, landscapeNow))
+    }
+    var batteryPct by remember(resumeTick, landscapeNow) {
+        mutableStateOf(MainItems.sizePercent(prefs, MainItems.BATTERY, landscapeNow))
     }
     var is24h by remember(resumeTick) {
         mutableStateOf(prefs.getBoolean(getString(com.dock.R.string.pref_key_clock_24h), true))
@@ -427,11 +443,53 @@ fun ClockScreen(nav: NavController) {
                             .border(1.dp, Dock.Rule, Card12),
                     ) {
                         Text(
-                            "Sizes come from each element's box — resize the clock, date " +
-                                "and battery in Edit dock.",
+                            "Sizes follow each element's box. Drag the boxes in Edit dock, " +
+                                "or use these sliders (they resize the box for this orientation).",
                             style = DockType.bodySm,
                             color = Dock.Mid,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        Divider()
+                        // Clock size
+                        SliderRow(
+                            title = "Clock size",
+                            value = clockPct,
+                            onChange = {
+                                clockPct = it
+                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, it)
+                            },
+                            onCommit = {
+                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, clockPct)
+                            },
+                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
+                        )
+                        Divider()
+                        // Date size
+                        SliderRow(
+                            title = "Date size",
+                            value = datePct,
+                            onChange = {
+                                datePct = it
+                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, it)
+                            },
+                            onCommit = {
+                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, datePct)
+                            },
+                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
+                        )
+                        Divider()
+                        // Battery size
+                        SliderRow(
+                            title = "Battery size",
+                            value = batteryPct,
+                            onChange = {
+                                batteryPct = it
+                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, it)
+                            },
+                            onCommit = {
+                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, batteryPct)
+                            },
+                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
                         )
                         Divider()
                         // Digit spacing — gap between the clock digits (R4-4)

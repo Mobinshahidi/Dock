@@ -317,6 +317,58 @@ object MainItems {
         }
     }
 
+    /** First-run box height of an item in one orientation. */
+    private fun baseHeight(key: String, landscape: Boolean): Float =
+        if (landscape) rects(key).second[3] else rects(key).first[3]
+
+    /**
+     * The item's current box height as a percentage of its first-run box, for
+     * the Clock settings size sliders. Reads the rect for the phone's current
+     * orientation (the same `_p` / `_l` keys Edit dock and the dream use).
+     */
+    fun sizePercent(prefs: SharedPreferences, key: String, landscape: Boolean): Int {
+        val suffix = if (landscape) "_l" else "_p"
+        val raw = prefs.getString(key + suffix, null) ?: return 100
+        val h = raw.split(",").getOrNull(3)?.trim()?.toFloatOrNull() ?: return 100
+        val base = baseHeight(key, landscape)
+        if (base <= 0f) return 100
+        return (h / base * 100f).roundToInt().coerceIn(SIZE_MIN_PCT, SIZE_MAX_PCT)
+    }
+
+    /**
+     * Size slider: scale [key]'s box about its centre so its height becomes
+     * [pct]% of the first-run box (width keeps its aspect). Writes the rect
+     * for the given orientation only — the layout is per orientation.
+     */
+    fun setSizePercent(
+        prefs: SharedPreferences,
+        key: String,
+        landscape: Boolean,
+        pct: Int,
+    ) {
+        val suffix = if (landscape) "_l" else "_p"
+        val raw = prefs.getString(key + suffix, null) ?: return
+        val parts = raw.split(",").mapNotNull { it.trim().toFloatOrNull() }
+        if (parts.size != 4) return
+        val (x, y, w, h) = parts
+        if (h <= 0f || w <= 0f) return
+        val nh = (baseHeight(key, landscape) * pct / 100f).coerceIn(MIN_FRAC, 1f)
+        val f = nh / h
+        val nw = (w * f).coerceIn(MIN_FRAC, 1f)
+        val cx = x + w / 2f
+        val cy = y + h / 2f
+        val nx = (cx - nw / 2f).coerceIn(0f, 1f - nw)
+        val ny = (cy - nh / 2f).coerceIn(0f, 1f - nh)
+        prefs.edit().putString(
+            key + suffix,
+            "%.4f,%.4f,%.4f,%.4f".format(java.util.Locale.ROOT, nx, ny, nw, nh),
+        ).apply()
+    }
+
+    const val SIZE_MIN_PCT = 40
+    const val SIZE_MAX_PCT = 200
+    private const val MIN_FRAC = 0.02f
+
     /**
      * Derive every item's rendered size from its canvas rect. Items whose
      * rect is missing (hidden date, switched-off battery) are simply skipped.

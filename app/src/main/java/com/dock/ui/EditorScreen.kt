@@ -177,17 +177,23 @@ fun EditorScreen(nav: NavHostController) {
         }
     }
 
-    // Stop the cycle when we leave the Main page or leave Edit dock. Declared
-    // BEFORE the start effect, so a page switch always stops first and only
-    // then decides whether the new page wants it running.
-    DisposableEffect(selectedPageId) {
-        onDispose { editorSlideshow.value?.stop() }
+    // The photo background belongs to the Main page. The view factory hands
+    // the manager over once the views exist, so the effect has to key on the
+    // manager as well: keyed on the page alone it ran before the factory and
+    // never started the cycle — the Background photos stayed black here.
+    val editorBg = editorSlideshow.value
+    DisposableEffect(selectedPageId, editorBg) {
+        onDispose { editorBg?.stop() }
     }
-    LaunchedEffect(selectedPageId) {
-        if (selectedPageId == PagesPrefs.ID_MAIN) {
-            val manager = editorSlideshow.value ?: return@LaunchedEffect
-            if (manager.isEnabled()) manager.start()
+    LaunchedEffect(selectedPageId, editorBg, resumeTick) {
+        val manager = editorBg ?: return@LaunchedEffect
+        if (selectedPageId != PagesPrefs.ID_MAIN) {
+            manager.stop()
+            return@LaunchedEffect
         }
+        // Re-read Background settings on every return (they may have changed).
+        manager.applyPrefs(scopePrefs)
+        if (manager.isEnabled()) manager.start() else manager.stop()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -431,7 +437,7 @@ fun EditorScreen(nav: NavHostController) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = 10.dp),
+                .padding(top = 14.dp, bottom = 10.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(

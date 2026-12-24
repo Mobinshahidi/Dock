@@ -170,7 +170,10 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var rectR = 0
     private var rectB = 0
 
-    private val minPx = (60 * density).toInt()
+    // 24dp: the old 60dp floor was taller than the date/battery boxes
+    // (h 0.07-0.096 of a 1920px canvas = 135-185px), so their bottom
+    // edge could never be dragged up and their size never went down.
+    private val minPx = (24 * density).toInt()
     private val snapPx = 6 * density
     private val cornerHitPx = 30f * density
     private val edgeHitPx = 26f * density

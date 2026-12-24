@@ -141,9 +141,13 @@ class PhotoSlideshowManager private constructor(
      */
     fun applyPrefs(prefs: SharedPreferences) {
         setEnabled(prefs.getBoolean("slideshow_enabled", true))
+        prefs.getString("slideshow_interval", null)?.toLongOrNull()?.let { setInterval(it) }
         val raw = prefs.getString("slideshow_photo_uris", "") ?: ""
+        // PhotosScreen stores the URIs pipe-separated ("a|b") — splitting on a
+        // comma made the whole list ONE malformed Uri, so Edit dock never
+        // loaded a photo even with Background photos switched on.
         setPhotoUris(
-            raw.split(",")
+            raw.split('|', ',')
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .map(Uri::parse),
