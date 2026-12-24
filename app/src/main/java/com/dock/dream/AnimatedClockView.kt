@@ -116,9 +116,25 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             if (field == value) return
             field = value
             paint.textSize = value
+            // Spacing is a percent of the size, so it has to follow a size
+            // change (the Main page re-derives the size from the canvas rect
+            // on every layout, and a stale absolute spacing would then be
+            // measured against the wrong base).
+            digitSpacingPx = value * digitSpacingPercent / 100f
             invalidateGlowCache()
             requestLayout()
             invalidate()
+        }
+
+    /**
+     * Spacing between glyphs as a percent of the clock size — the form the
+     * settings store it in ([clock_digit_spacing]). Writing it re-derives the
+     * pixel spacing from the current size.
+     */
+    var digitSpacingPercent: Int = 0
+        set(value) {
+            field = value
+            digitSpacingPx = clockSize * value / 100f
         }
 
     var clockTypeface: Typeface? = null

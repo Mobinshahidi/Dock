@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -115,9 +116,10 @@ internal fun normalizeHex(value: String): String {
 // ---------------------------------------------------------------------------
 
 /**
- * Clock — sticky preview hero, style carousel, position, typography
- * (sliders, font chips, upload, digit-shape link), color rows with hex
- * drawers and behavior switches. Byte-for-byte from the Stitch "Clock" screen.
+ * Clock — sticky preview hero, style carousel, Place clock presets,
+ * typography, color rows with hex drawers and behavior switches. The
+ * position chips and the clock/date size sliders are gone: the canvas rect
+ * owns position and size now.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -129,15 +131,6 @@ fun ClockScreen(nav: NavController) {
 
     var style by remember(resumeTick) {
         mutableStateOf(prefs.getString(getString(com.dock.R.string.pref_key_clock_style), "default") ?: "default")
-    }
-    var position by remember(resumeTick) {
-        mutableStateOf(prefs.getString(getString(com.dock.R.string.pref_key_clock_position), "left") ?: "left")
-    }
-    var clockSize by remember(resumeTick) {
-        mutableStateOf(prefs.getInt(getString(com.dock.R.string.pref_key_clock_font_size), 100))
-    }
-    var dateSize by remember(resumeTick) {
-        mutableStateOf(prefs.getInt(getString(com.dock.R.string.pref_key_date_font_size), 100))
     }
     var font by remember(resumeTick) {
         mutableStateOf(prefs.getString(getString(com.dock.R.string.pref_key_clock_font), "default") ?: "default")
@@ -228,6 +221,55 @@ fun ClockScreen(nav: NavController) {
 
     fun toast(msg: String) { snackbar = msg }
 
+    // Which orientation the phone is in right now: "Place clock" writes the
+    // rect for THIS orientation only — the dream and Edit dock key the same
+    // `main_item_clock_p/_l` rects, so the other orientation keeps its own.
+    val clockLandscape =
+        LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    /** Quick-place helper on top of the free drag: writes the clock's box. */
+    fun placeClock(vertical: String, horizontal: String) {
+        val suffix = if (clockLandscape) "_l" else "_p"
+        fun readRect(base: String): FloatArray? =
+            prefs.getString(base + suffix, null)
+                ?.split(",")?.mapNotNull { it.toFloatOrNull() }
+                ?.takeIf { it.size == 4 }?.toFloatArray()
+        fun writeRect(base: String, r: FloatArray) {
+            // Locale.ROOT: this string is read back with toFloatOrNull.
+            prefs.edit().putString(
+                base + suffix,
+                "%.4f,%.4f,%.4f,%.4f".format(Locale.ROOT, r[0], r[1], r[2], r[3]),
+            ).apply()
+        }
+        fun defaults(base: String): FloatArray =
+            if (clockLandscape) MainItems.rects(base).second else MainItems.rects(base).first
+
+        val margin = 0.05f
+        val cur = readRect(MainItems.CLOCK) ?: defaults(MainItems.CLOCK)
+        val w = cur[2].coerceAtMost(1f - 2 * margin)
+        val h = cur[3].coerceAtMost(1f - 2 * margin)
+        val x = when (horizontal) {
+            "left" -> margin
+            "right" -> 1f - margin - w
+            else -> (1f - w) / 2f
+        }
+        val y = if (vertical == "top") margin else 1f - margin - h
+        writeRect(MainItems.CLOCK, floatArrayOf(x, y, w, h))
+
+        // Date and battery follow the clock: just below it when it sits at
+        // the top, just above it when it sits at the bottom.
+        val gap = 0.03f
+        val dCur = readRect(MainItems.DATE) ?: defaults(MainItems.DATE)
+        val bCur = readRect(MainItems.BATTERY) ?: defaults(MainItems.BATTERY)
+        val rowH = maxOf(dCur[3], bCur[3])
+        val rowY = (if (vertical == "top") y + h + gap else y - gap - rowH)
+            .coerceIn(0f, 1f - rowH)
+        writeRect(MainItems.DATE, floatArrayOf(dCur[0], rowY, dCur[2], dCur[3]))
+        writeRect(MainItems.BATTERY, floatArrayOf(bCur[0], rowY, bCur[2], bCur[3]))
+        toast("Clock placed $vertical $horizontal")
+    }
+
     Box(Modifier.fillMaxSize().background(Dock.Bg)) {
         LazyColumn(
             modifier = Modifier
@@ -244,8 +286,8 @@ fun ClockScreen(nav: NavController) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Clock", style = DockType.headlineLg, color = Dock.Ink)
                         Text(
-                            "${styleLabel(style)} · ${positionLabel(position)} · $clockSize% · " +
-                                (if (is24h) "24h" else "12h"),
+                            "${styleLabel(style)} · " + (if (is24h) "24h" else "12h") +
+                                " · placed on the Main page",
                             style = DockType.bodySm,
                             color = Dock.Mid,
                             maxLines = 1,
@@ -272,11 +314,7 @@ fun ClockScreen(nav: NavController) {
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                             .heightIn(min = 124.dp),
                         verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = when (position) {
-                            "left" -> Alignment.Start
-                            "right" -> Alignment.End
-                            else -> Alignment.CenterHorizontally
-                        },
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         // The preview mirrors every layer the screensaver will
                         // render: the digit color layer (per-digit overrides the
@@ -342,9 +380,6 @@ fun ClockScreen(nav: NavController) {
                                     dateText,
                                     style = DockType.bodySm,
                                     color = dateColor,
-                                    // Sized from the live Date size control so
-                                    // the preview follows the slider (R9-3).
-                                    fontSize = (DockType.bodySm.fontSize.value * dateSize / 100f).sp,
                                 )
                             }
                             if (showBattery && batteryPct >= 0) {
@@ -433,46 +468,43 @@ fun ClockScreen(nav: NavController) {
                 }
             }
 
-            // ---- Position ----
+            // ---- Place clock (quick-place over the free drag) ----
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        LabelCaps("Position")
-                        Text(positionLabel(position), style = DockType.bodySm, color = Dock.AccentInk)
+                        LabelCaps("Place clock")
+                        Text(
+                            "Quick place · Edit dock for free drag",
+                            style = DockType.bodySm,
+                            color = Dock.Mid,
+                        )
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Dock.Sunk)
-                            .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
-                            .padding(4.dp),
-                    ) {
-                        listOf("left" to "Left", "center" to "Center", "right" to "Right").forEach { (value, label) ->
-                            val active = value == position
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 40.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) Dock.Accent else Dock.Sunk)
-                                    .clickable {
-                                        position = value
-                                        prefs.edit()
-                                            .putString(getString(com.dock.R.string.pref_key_clock_position), value)
-                                            .apply()
-                                        toast("Position: $label")
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    label,
-                                    style = DockType.labelMd,
-                                    color = if (active) Dock.OnAccent else Dock.Mid,
-                                )
+                    listOf("top" to "Top", "bottom" to "Bottom").forEach { (v, vLabel) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                "left" to "Left",
+                                "center" to "Center",
+                                "right" to "Right",
+                            ).forEach { (h, hLabel) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Dock.Sunk)
+                                        .border(1.dp, Dock.Rule, RoundedCornerShape(999.dp))
+                                        .clickable { placeClock(v, h) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "$vLabel $hLabel",
+                                        style = DockType.labelMd,
+                                        color = Dock.Mid,
+                                    )
+                                }
                             }
                         }
                     }
@@ -490,41 +522,12 @@ fun ClockScreen(nav: NavController) {
                             .background(Dock.Panel)
                             .border(1.dp, Dock.Rule, Card12),
                     ) {
-                        // Clock size
-                        SliderRow(
-                            title = "Clock size",
-                            value = clockSize,
-                            // Written on every step, not just on release: the
-                            // preview listens for pref changes and re-applies
-                            // live (R9-3).
-                            onChange = {
-                                clockSize = it
-                                prefs.edit()
-                                    .putInt(getString(com.dock.R.string.pref_key_clock_font_size), it)
-                                    .apply()
-                            },
-                            onCommit = {
-                                prefs.edit()
-                                    .putInt(getString(com.dock.R.string.pref_key_clock_font_size), clockSize)
-                                    .apply()
-                            },
-                        )
-                        Divider()
-                        // Date size
-                        SliderRow(
-                            title = "Date size",
-                            value = dateSize,
-                            onChange = {
-                                dateSize = it
-                                prefs.edit()
-                                    .putInt(getString(com.dock.R.string.pref_key_date_font_size), it)
-                                    .apply()
-                            },
-                            onCommit = {
-                                prefs.edit()
-                                    .putInt(getString(com.dock.R.string.pref_key_date_font_size), dateSize)
-                                    .apply()
-                            },
+                        Text(
+                            "Sizes come from each element's box — resize the clock, date " +
+                                "and battery in Edit dock.",
+                            style = DockType.bodySm,
+                            color = Dock.Mid,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                         Divider()
                         // Digit spacing — gap between the clock digits (R4-4)

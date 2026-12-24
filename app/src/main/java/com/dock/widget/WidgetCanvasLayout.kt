@@ -444,7 +444,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             // Hidden when widgets are off, when unbound, or when the widget
             // is scoped to the other orientation only: it must not show here,
             // take room here or block a resize of the ones that do.
-            val show = manager.isEnabled &&
+            val show = manager.isEnabled() &&
                 manager.isSlotBoundFor(this, slot) &&
                 manager.slotAllowedFor(this, slot)
             child.visibility = if (show) View.VISIBLE else View.GONE

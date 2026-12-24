@@ -93,12 +93,15 @@ object ClockFaceConfig {
         dimmed: Boolean = false,
         styleOverride: String? = null,
     ) {
-        val clockPercent = prefs.getInt("clock_font_size", 100)
-        view.clockSize = baseSizePx * clockPercent / 100f
+        // Fixed base size: the rendered size comes from the element's canvas
+        // rect (MainItems.applySizes), so the retired clock_font_size slider
+        // no longer scales anything — a removed control must not keep a stored
+        // value alive behind the scenes.
+        view.clockSize = baseSizePx
 
         // Digit spacing (percent of the clock size) and weight.
         val spacingPct = prefs.getInt("clock_digit_spacing", 0)
-        view.digitSpacingPx = view.clockSize * spacingPct / 100f
+        view.digitSpacingPercent = spacingPct
         view.digitWeight = prefs.getString("clock_digit_weight", "normal") ?: "normal"
 
         view.clockTypeface = when (prefs.getString("clock_font", "default")) {

@@ -71,8 +71,10 @@ private fun loadThumb(ctx: android.content.Context, uri: Uri, maxPx: Int = 320):
 }
 
 /**
- * Photos — slideshow master, interval segments, thumbnail grid with add /
- * remove / clear, empty state. Byte-for-byte from the Stitch "Photos" screen.
+ * Background — the Main page's photo background: master switch, interval
+ * segments, thumbnail grid with add / remove / clear, empty state. The
+ * photos are no longer a page of their own — they play behind the clock,
+ * date, battery and widgets on the Main page.
  */
 @Composable
 fun PhotosScreen(nav: NavController) {
@@ -149,9 +151,9 @@ fun PhotosScreen(nav: NavController) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Photos", style = DockType.headlineLg, color = Dock.Ink)
+                    Text("Background", style = DockType.headlineLg, color = Dock.Ink)
                     Text(
-                        "$count photo${if (count == 1) "" else "s"} selected · $intervalText",
+                        "Main page · $count photo${if (count == 1) "" else "s"} · $intervalText",
                         style = DockType.bodySm,
                         color = Dock.Mid,
                         maxLines = 1,
@@ -173,9 +175,9 @@ fun PhotosScreen(nav: NavController) {
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text("Photos slideshow", style = DockType.titleMd, color = Dock.Ink)
+                        Text("Background photos", style = DockType.titleMd, color = Dock.Ink)
                         Text(
-                            "$count photo${if (count == 1) "" else "s"} selected",
+                            "Plays behind the clock, date, battery and widgets",
                             style = DockType.bodySm,
                             color = Dock.Mid,
                         )
@@ -183,7 +185,7 @@ fun PhotosScreen(nav: NavController) {
                     DockSwitch(on = enabled) { value ->
                         enabled = value
                         prefs.edit().putBoolean("slideshow_enabled", value).apply()
-                        snackbar = if (value) "Photos slideshow enabled" else "Photos slideshow disabled"
+                        snackbar = if (value) "Background photos on" else "Background photos off"
                     }
                 }
             }
@@ -275,7 +277,7 @@ fun PhotosScreen(nav: NavController) {
                                 color = Dock.Ink,
                             )
                             Text(
-                                "Pick photos from your device for the charging slideshow.",
+                                "Pick photos to play behind the Main page while charging.",
                                 style = DockType.bodySm,
                                 color = Dock.Mid,
                                 modifier = Modifier.padding(top = 4.dp),
