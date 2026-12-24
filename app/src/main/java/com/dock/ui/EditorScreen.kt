@@ -49,6 +49,51 @@ private val Pill = RoundedCornerShape(999.dp)
 private fun pageLabel(id: String): String =
     if (id == PagesPrefs.ID_MAIN) "Main" else "Page ${PagesPrefs.pageNumOf(id)}"
 
+/** Toast wording for an align value ("l" -> "left"). */
+private fun alignLabel(value: String): String = when (value) {
+    "l" -> "left"
+    "c" -> "centre"
+    "r" -> "right"
+    "t" -> "top"
+    "m" -> "middle"
+    else -> "bottom"
+}
+
+/** One align row: a caption plus three equal pills (Horizontal / Vertical). */
+@Composable
+private fun AlignRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    onAlign: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = DockType.bodySm,
+            color = Dock.Mid,
+            modifier = Modifier.widthIn(min = 74.dp),
+        )
+        options.forEach { (value, label) ->
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 36.dp)
+                    .clip(Pill)
+                    .background(Dock.Sunk)
+                    .border(1.dp, Dock.Rule, Pill)
+                    .clickable { onAlign(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = DockType.labelMd, color = Dock.Mid)
+            }
+        }
+    }
+}
+
 /**
  * "Edit dock" — run a page OUTSIDE the screensaver: the same free-form
  * canvas with the real hosted widgets and, on the Main page, the clock,
@@ -58,8 +103,11 @@ private fun pageLabel(id: String): String =
  *
  * Two switchers sit on top of it (R5-3 / R5-6):
  *  - which page is being edited (Main plus the widget pages),
- *  - which orientation the layout applies to (Portrait / Landscape), with
- *    "Apply to both" copying the current layout across.
+ *  - which orientation the layout applies to (Portrait / Landscape).
+ *
+ * With something selected, a quick-align row snaps it to the page edges
+ * horizontally (Left / Center / Right) or vertically (Top / Middle / Bottom);
+ * free drag and the resize handles still do the fine work.
  */
 @Composable
 fun EditorScreen(nav: NavHostController) {
@@ -90,6 +138,15 @@ fun EditorScreen(nav: NavHostController) {
     val pickerRoute = "page_detail/$selectedPageId"
 
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
+
+    /** Quick-align the current selection to the page edges (see AlignRow). */
+    fun align(horizontal: String?, vertical: String?, label: String) {
+        when (canvasRef?.alignSelected(horizontal, vertical)) {
+            WidgetCanvasLayout.AlignOutcome.MOVED -> toast("Aligned $label")
+            WidgetCanvasLayout.AlignOutcome.BLOCKED -> toast("Something is in the way")
+            else -> Unit // already there, or nothing selected
+        }
+    }
 
     // Real orientation: the manager used to be told `false` here, so the editor
     // evaluated widget_show_portrait even in landscape (and, with that pref off,
@@ -261,6 +318,17 @@ fun EditorScreen(nav: NavHostController) {
                             canvas.registerItem(clock, MainItems.CLOCK, MainItems.rects(MainItems.CLOCK))
                             canvas.registerItem(date, MainItems.DATE, MainItems.rects(MainItems.DATE))
                             canvas.registerItem(batteryRow, MainItems.BATTERY, MainItems.rects(MainItems.BATTERY))
+                            // The dream configures and starts this view; here
+                            // nothing did, so displayText stayed "" and onDraw
+                            // returned before drawing: an empty box where the
+                            // clock should be. Configure it from the same
+                            // prefs and start it, exactly like ClockFace does.
+                            ClockFaceConfig.apply(
+                                clock, scopePrefs,
+                                c.resources.getDimension(R.dimen.clock_text_size),
+                            )
+                            clock.start()
+                            MainItems.applyColors(scopePrefs, date, batteryStatus, batteryIcon)
                             // Same visibility rules as the dream, or the
                             // battery row never joins the layout here.
                             MainItems.applyVisibility(scopePrefs, date, batteryStatus, batteryIcon)
@@ -327,6 +395,31 @@ fun EditorScreen(nav: NavHostController) {
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 8.dp),
             )
+        }
+
+        // ---- Quick align (horizontal / vertical) ----
+        if (selectedChild >= 0) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    LabelCaps("Align")
+                    Text("to the page", style = DockType.bodySm, color = Dock.Mid)
+                }
+                AlignRow("Horizontal", listOf("l" to "Left", "c" to "Center", "r" to "Right")) {
+                    align(it, null, alignLabel(it))
+                }
+                AlignRow("Vertical", listOf("t" to "Top", "m" to "Middle", "b" to "Bottom")) {
+                    align(null, it, alignLabel(it))
+                }
+            }
         }
 
         // ---- Apply this layout to both orientations (R5-3) ---- removed: one

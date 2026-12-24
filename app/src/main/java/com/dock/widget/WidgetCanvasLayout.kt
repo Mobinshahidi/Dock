@@ -653,6 +653,45 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         onItemsLaidOut?.invoke()
     }
 
+    /** Outcome of [alignSelected]: it moved, it was already there, or no room. */
+    enum class AlignOutcome { MOVED, NO_CHANGE, BLOCKED }
+
+    /**
+     * Align the selected child to the canvas: [horizontal] is "l" / "c" / "r",
+     * [vertical] is "t" / "m" / "b", and null leaves that axis alone. This is
+     * the quick-align half of Edit dock's free drag — same commit path as a
+     * drop, so a move that would leave the canvas or sit on a sibling is
+     * refused and nothing is written to prefs.
+     */
+    fun alignSelected(horizontal: String?, vertical: String?): AlignOutcome {
+        if (!manager.isRailBound(this)) return AlignOutcome.NO_CHANGE
+        val child = childAt(selectedChild) ?: return AlignOutcome.NO_CHANGE
+        if (!participates(child)) return AlignOutcome.NO_CHANGE
+        val lp = child.layoutParams as? FrameLayout.LayoutParams ?: return AlignOutcome.NO_CHANGE
+        val w = lp.width.coerceIn(1, canvasW())
+        val h = lp.height.coerceIn(1, canvasH())
+        val l = when (horizontal) {
+            "l" -> 0
+            "c" -> (canvasW() - w) / 2
+            "r" -> canvasW() - w
+            else -> lp.leftMargin
+        }.coerceIn(0, (canvasW() - w).coerceAtLeast(0))
+        val t = when (vertical) {
+            "t" -> 0
+            "m" -> (canvasH() - h) / 2
+            "b" -> canvasH() - h
+            else -> lp.topMargin
+        }.coerceIn(0, (canvasH() - h).coerceAtLeast(0))
+        if (l == lp.leftMargin && t == lp.topMargin) return AlignOutcome.NO_CHANGE
+        if (invalidCommit(child, l, t, w, h)) return AlignOutcome.BLOCKED
+        lp.leftMargin = l
+        lp.topMargin = t
+        child.layoutParams = lp
+        persist(child)
+        invalidate()
+        return AlignOutcome.MOVED
+    }
+
     /** True when a candidate pixel rect escapes the canvas or hits a sibling. */
     private fun invalidCommit(self: View, l: Int, t: Int, w: Int, h: Int): Boolean {
         if (l < 0 || t < 0 || w <= 0 || h <= 0) return true

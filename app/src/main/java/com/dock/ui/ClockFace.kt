@@ -292,6 +292,32 @@ object MainItems {
     }
 
     /**
+     * Date and battery colours, the same fallback chain the dream applies
+     * (own key, else the selected style's colour). Without this the editor
+     * rendered both with the XML default while the screensaver used his.
+     */
+    fun applyColors(
+        prefs: SharedPreferences,
+        date: TextClock?,
+        batteryStatus: TextView?,
+        batteryIcon: BatteryIconView?,
+    ) {
+        val fallback = ClockFaceConfig.styleColorHex(prefs)
+        val dateHex = prefs.getString("date_color", null) ?: fallback
+        try {
+            date?.setTextColor(Color.parseColor(dateHex))
+        } catch (_: Exception) {
+        }
+        val batteryHex = prefs.getString("battery_color", null) ?: fallback
+        try {
+            val c = Color.parseColor(batteryHex)
+            batteryStatus?.setTextColor(c)
+            batteryIcon?.iconColor = c
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
      * Derive every item's rendered size from its canvas rect. Items whose
      * rect is missing (hidden date, switched-off battery) are simply skipped.
      */
