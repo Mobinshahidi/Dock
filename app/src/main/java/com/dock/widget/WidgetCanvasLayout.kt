@@ -77,6 +77,13 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     var onAddRequest: (() -> Unit)? = null
 
     /**
+     * Draw the built-in "+" add button in the top-left corner (Edit dock).
+     * Edit dock turns it OFF: its toolbar already has a "+" and the floating
+     * one collided with the undo/redo pair and with the user's items.
+     */
+    var showAddButton: Boolean = true
+
+    /**
      * Static items on this canvas: child view → rect key base, in child
      * order. Registered before the widget manager creates its slot
      * containers, and [slotChildren] excludes them by identity, so the two
@@ -378,7 +385,8 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         return null
     }
 
-    private fun inPlus(x: Float, y: Float): Boolean = hypot(x - plusCx, y - plusCy) <= plusR
+    private fun inPlus(x: Float, y: Float): Boolean =
+        showAddButton && hypot(x - plusCx, y - plusCy) <= plusR
 
     /** Delete badge sits just outside the selection's top-right corner. */
     private val deleteR = 14f * density
@@ -1214,12 +1222,14 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         super.dispatchDraw(canvas)
         if (!editActive()) return
 
-        // "+" add button (top-left)
-        val plusRect = RectF(plusCx - plusR, plusCy - plusR, plusCx + plusR, plusCy + plusR)
-        canvas.drawRoundRect(plusRect, plusR, plusR, plusBg)
-        canvas.drawRoundRect(plusRect, plusR, plusR, plusBorder)
-        canvas.drawLine(plusCx - 8f * density, plusCy, plusCx + 8f * density, plusCy, plusGlyph)
-        canvas.drawLine(plusCx, plusCy - 8f * density, plusCx, plusCy + 8f * density, plusGlyph)
+        // "+" add button (top-left), only when the host asks for it
+        if (showAddButton) {
+            val plusRect = RectF(plusCx - plusR, plusCy - plusR, plusCx + plusR, plusCy + plusR)
+            canvas.drawRoundRect(plusRect, plusR, plusR, plusBg)
+            canvas.drawRoundRect(plusRect, plusR, plusR, plusBorder)
+            canvas.drawLine(plusCx - 8f * density, plusCy, plusCx + 8f * density, plusCy, plusGlyph)
+            canvas.drawLine(plusCx, plusCy - 8f * density, plusCx, plusCy + 8f * density, plusGlyph)
+        }
 
         // Snap guides
         if (!snapVGuide.isNaN()) {

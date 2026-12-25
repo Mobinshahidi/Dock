@@ -647,6 +647,10 @@ fun EditorScreen(nav: NavHostController) {
                             host = canvas
                         }
                         canvas.editAlways = true
+                        // One "+" only: the toolbar's. The canvas' own floating
+                        // plus sat on top of the user's items and collided with
+                        // the undo/redo pair.
+                        canvas.showAddButton = false
                         canvas.onAddRequest = { nav.navigate(pickerRoute) }
                         canvas.onSelectionChanged = { selectedChild = it }
                         canvas.onInteraction = { interacting = it }
@@ -767,25 +771,24 @@ fun EditorScreen(nav: NavHostController) {
                 }
             }
 
-            // Undo / redo: floating pair at the canvas' top-left (hidden in
-            // zen). Disabled at 35% when there is nothing to go back/forward to.
-            if (!zen) {
+            // Undo / redo: floating pair at the canvas' top-end, visible in
+            // zen too (in zen it sits below the exit eye). Order: redo on the
+            // left, undo on the right. Disabled at 35% when empty.
+            run {
                 val undoDepth = remember(historyTick, historyKeyNow()) {
                     histories[historyKeyNow()]?.undo?.size ?: 0
                 }
                 val redoDepth = remember(historyTick, historyKeyNow()) {
                     histories[historyKeyNow()]?.redo?.size ?: 0
                 }
-                // Top-END, not top-start: the canvas' add-widget placeholder
-                // sits at the top-left.
                 Row(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp),
+                        .padding(end = 8.dp, top = if (zen) 68.dp else 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    HistoryButton(redo = false, enabled = undoDepth > 0) { undoLayout() }
                     HistoryButton(redo = true, enabled = redoDepth > 0) { redoLayout() }
+                    HistoryButton(redo = false, enabled = undoDepth > 0) { undoLayout() }
                 }
             }
 
