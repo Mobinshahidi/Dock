@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -286,6 +287,13 @@ fun EditorScreen(nav: NavHostController) {
             exit = androidx.compose.animation.shrinkVertically(tween(240)) +
                 androidx.compose.animation.fadeOut(tween(160)),
         ) {
+        // ONE Column inside the AnimatedVisibility: the unscoped
+        // AnimatedVisibility does NOT stack its children — with the top bar
+        // Row and the page switcher Row as two siblings the page row was laid
+        // over the top bar (portrait: Main/Page 2 pills covered back,
+        // Portrait/Landscape, zen and +). clipToBounds keeps the chrome from
+        // painting over the canvas while it expands/shrinks.
+        Column(Modifier.clipToBounds()) {
         // ---- Top bar ----
         // Compact (designing landscape, or the phone held landscape): ONE row
         // carries back, page chips, orientation and add — the canvas gets the
@@ -419,6 +427,7 @@ fun EditorScreen(nav: NavHostController) {
             }
         }
 
+        }
         }
         // ---- Canvas ----
         // Keyed on the page: the Main page's canvas carries the clock/date/
