@@ -774,8 +774,8 @@ fun EditorScreen(nav: NavHostController) {
             }
 
             // Undo / redo: floating pair at the canvas' top-end, visible in
-            // zen too (in zen it sits below the exit eye). Order: redo on the
-            // left, undo on the right. Disabled at 35% when empty.
+            // zen too (in zen it sits below the exit eye). Order: undo on the
+            // left, redo on the right. Disabled at 35% when empty.
             run {
                 val undoDepth = remember(historyTick, historyKeyNow()) {
                     histories[historyKeyNow()]?.undo?.size ?: 0
@@ -789,8 +789,9 @@ fun EditorScreen(nav: NavHostController) {
                         .padding(end = 8.dp, top = if (zen) 68.dp else 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    HistoryButton(redo = true, enabled = redoDepth > 0) { redoLayout() }
+                    // Undo on the left, redo on the right (standard order).
                     HistoryButton(redo = false, enabled = undoDepth > 0) { undoLayout() }
+                    HistoryButton(redo = true, enabled = redoDepth > 0) { redoLayout() }
                 }
             }
 
