@@ -703,11 +703,39 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             else -> lp.topMargin
         }.coerceIn(0, (canvasH() - h).coerceAtLeast(0))
         if (l == lp.leftMargin && t == lp.topMargin) return AlignOutcome.NO_CHANGE
-        if (invalidCommit(child, l, t, w, h)) return AlignOutcome.BLOCKED
+        // Same rule as the resize drag: refuse only an overlap the move would
+        // NEWLY create. A layout that is already overlapping (e.g. a slot that
+        // spans most of the canvas) must stay alignable — the old strict check
+        // made every align pill a silent no-op for such a layout.
+        val self = childIndexOf(child)
+        val curRect = RectF(
+            lp.leftMargin.toFloat(), lp.topMargin.toFloat(),
+            (lp.leftMargin + lp.width).toFloat(), (lp.topMargin + lp.height).toFloat(),
+        )
+        val curOverlaps = overlappingSlots(curRect, self).toSet()
+        val target = RectF(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + h).toFloat())
+        val newOverlaps = overlappingSlots(target, self).toSet()
+        if (newOverlaps.isNotEmpty() && !curOverlaps.containsAll(newOverlaps)) {
+            return AlignOutcome.BLOCKED
+        }
         lp.leftMargin = l
         lp.topMargin = t
         child.layoutParams = lp
-        persist(child)
+        // Commit directly (persist's strict veto would refuse the same move we
+        // just accepted). Bounds are already clamped above.
+        val nx = l / canvasWf()
+        val ny = t / canvasHf()
+        val nw = w / canvasWf()
+        val nh = h / canvasHf()
+        val itemKey = itemRectKeys[child]
+        if (itemKey != null) {
+            manager.persistItemRectFor(this, itemKey, nx, ny, nw, nh)
+            itemRectsPx[itemKey] = RectF(l.toFloat(), t.toFloat(), (l + w).toFloat(), (t + h).toFloat())
+        } else {
+            val slot = slotIndexOf(child)
+            if (slot >= 0) manager.persistSlotRectFor(this, slot, nx, ny, nw, nh)
+        }
+        onItemsLaidOut?.invoke()
         invalidate()
         return AlignOutcome.MOVED
     }
