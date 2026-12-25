@@ -8,9 +8,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
@@ -101,6 +106,25 @@ private fun AlignRow(
             ) {
                 Text(label, style = DockType.labelMd, color = Dock.Mid)
             }
+        }
+    }
+}
+
+/** Hamburger glyph drawn with lines: the icon font subset has no "menu". */
+@Composable
+private fun MenuIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = h * 0.12f
+        listOf(0.22f, 0.5f, 0.78f).forEach { f ->
+            drawLine(
+                color = color,
+                start = Offset(w * 0.06f, h * f),
+                end = Offset(w * 0.94f, h * f),
+                strokeWidth = sw,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
@@ -262,11 +286,13 @@ fun EditorScreen(nav: NavHostController) {
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
             CircleIconButton("arrow_back", iconColor = Dock.Ink) { nav.popBackStack() }
+            // No title: with the orientation pair, the zen button and the add
+            // button the row overflowed a portrait phone and pushed the right
+            // hand buttons off screen. The back arrow says where we are.
             if (!compact) {
-                Text("Edit dock", style = DockType.titleMd, color = Dock.Ink)
                 Spacer(Modifier.weight(1f))
             } else if (editPages.isNotEmpty()) {
                 // Page chips inline, scrollable when the row is narrow
@@ -341,7 +367,7 @@ fun EditorScreen(nav: NavHostController) {
                     }
                 }
             }
-            CircleIconButton("self_improvement", iconColor = Dock.Ink) { zen = true }
+            CircleIconButton("bedtime", iconColor = Dock.Ink) { zen = true }
             CircleIconButton("add", iconColor = Dock.Ink) { nav.navigate(pickerRoute) }
         }
 
@@ -516,7 +542,17 @@ fun EditorScreen(nav: NavHostController) {
                     .padding(vertical = 12.dp),
             ) {
                 if (!alignOpen) {
-                    CircleIconButton("menu", iconColor = Dock.Ink) { alignOpen = true }
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Dock.Panel)
+                            .border(1.dp, Dock.Rule, CircleShape)
+                            .clickable { alignOpen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MenuIcon(Dock.Ink, Modifier.size(20.dp))
+                    }
                 } else {
                     Column(
                         modifier = Modifier
@@ -542,7 +578,7 @@ fun EditorScreen(nav: NavHostController) {
                                         .clickable { alignOpen = false },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SymbolsIcon("keyboard_arrow_down", size = 20.dp, color = Dock.Mid)
+                                    SymbolsIcon("arrow_downward", size = 20.dp, color = Dock.Mid)
                                 }
                             }
                         }
