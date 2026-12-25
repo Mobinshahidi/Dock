@@ -139,19 +139,18 @@ fun ClockScreen(nav: NavController) {
     var digitSpacing by remember(resumeTick) {
         mutableStateOf(prefs.getInt("clock_digit_spacing", 0))
     }
-    // Size sliders: scale each canvas item's box for the phone's current
-    // orientation — the same `main_item_*` rects Edit dock drags and the
-    // dream renders, so a slider move is exactly a box resize.
-    val landscapeNow =
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var clockSizePct by remember(resumeTick, landscapeNow) {
-        mutableStateOf(MainItems.sizePercent(prefs, MainItems.CLOCK, landscapeNow))
+    // Size sliders: zoom each glyph INSIDE its own box (40..200% of the
+    // fitted size). The box itself is only changed by dragging/resizing it in
+    // Edit dock; these never resize the box. One value per item, both
+    // orientations share it.
+    var clockSizePct by remember(resumeTick) {
+        mutableStateOf(MainItems.scalePercent(prefs, MainItems.CLOCK))
     }
-    var dateSizePct by remember(resumeTick, landscapeNow) {
-        mutableStateOf(MainItems.sizePercent(prefs, MainItems.DATE, landscapeNow))
+    var dateSizePct by remember(resumeTick) {
+        mutableStateOf(MainItems.scalePercent(prefs, MainItems.DATE))
     }
-    var batterySizePct by remember(resumeTick, landscapeNow) {
-        mutableStateOf(MainItems.sizePercent(prefs, MainItems.BATTERY, landscapeNow))
+    var batterySizePct by remember(resumeTick) {
+        mutableStateOf(MainItems.scalePercent(prefs, MainItems.BATTERY))
     }
     var is24h by remember(resumeTick) {
         mutableStateOf(prefs.getBoolean(getString(com.dock.R.string.pref_key_clock_24h), true))
@@ -332,7 +331,14 @@ fun ClockScreen(nav: NavController) {
                         // (or a colour, spacing, weight or shape change) shows
                         // up immediately and matches the screensaver exactly
                         // (R6-5 / R6-7).
-                        ClockFace(prefs, sizeSp = 44f)
+                        ClockFace(
+                            prefs,
+                            sizeSp = 44f,
+                            modifier = Modifier.graphicsLayer(
+                                scaleX = clockSizePct / 100f,
+                                scaleY = clockSizePct / 100f,
+                            ),
+                        )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -343,12 +349,20 @@ fun ClockScreen(nav: NavController) {
                                     dateText,
                                     style = DockType.bodySm,
                                     color = dateColor,
+                                    modifier = Modifier.graphicsLayer(
+                                        scaleX = dateSizePct / 100f,
+                                        scaleY = dateSizePct / 100f,
+                                    ),
                                 )
                             }
                             if (showBattery && batteryPct >= 0) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.graphicsLayer(
+                                        scaleX = batterySizePct / 100f,
+                                        scaleY = batterySizePct / 100f,
+                                    ),
                                 ) {
                                     SymbolsIcon("battery_charging_full", size = 15.dp, color = batteryColor)
                                     Text(
@@ -443,8 +457,8 @@ fun ClockScreen(nav: NavController) {
                             .border(1.dp, Dock.Rule, Card12),
                     ) {
                         Text(
-                            "Sizes follow each element's box. Drag the boxes in Edit dock, " +
-                                "or use these sliders (they resize the box for this orientation).",
+                            "These zoom each glyph inside its own box; the box itself is " +
+                                "only changed by dragging or resizing it in Edit dock.",
                             style = DockType.bodySm,
                             color = Dock.Mid,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -456,12 +470,12 @@ fun ClockScreen(nav: NavController) {
                             value = clockSizePct,
                             onChange = {
                                 clockSizePct = it
-                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, it)
+                                MainItems.setScalePercent(prefs, MainItems.CLOCK, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.CLOCK, landscapeNow, clockSizePct)
+                                MainItems.setScalePercent(prefs, MainItems.CLOCK, clockSizePct)
                             },
-                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
+                            range = MainItems.SCALE_MIN_PCT.toFloat()..MainItems.SCALE_MAX_PCT.toFloat(),
                         )
                         Divider()
                         // Date size
@@ -470,12 +484,12 @@ fun ClockScreen(nav: NavController) {
                             value = dateSizePct,
                             onChange = {
                                 dateSizePct = it
-                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, it)
+                                MainItems.setScalePercent(prefs, MainItems.DATE, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.DATE, landscapeNow, dateSizePct)
+                                MainItems.setScalePercent(prefs, MainItems.DATE, dateSizePct)
                             },
-                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
+                            range = MainItems.SCALE_MIN_PCT.toFloat()..MainItems.SCALE_MAX_PCT.toFloat(),
                         )
                         Divider()
                         // Battery size
@@ -484,12 +498,12 @@ fun ClockScreen(nav: NavController) {
                             value = batterySizePct,
                             onChange = {
                                 batterySizePct = it
-                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, it)
+                                MainItems.setScalePercent(prefs, MainItems.BATTERY, it)
                             },
                             onCommit = {
-                                MainItems.setSizePercent(prefs, MainItems.BATTERY, landscapeNow, batterySizePct)
+                                MainItems.setScalePercent(prefs, MainItems.BATTERY, batterySizePct)
                             },
-                            range = MainItems.SIZE_MIN_PCT.toFloat()..MainItems.SIZE_MAX_PCT.toFloat(),
+                            range = MainItems.SCALE_MIN_PCT.toFloat()..MainItems.SCALE_MAX_PCT.toFloat(),
                         )
                         Divider()
                         // Digit spacing — gap between the clock digits (R4-4)

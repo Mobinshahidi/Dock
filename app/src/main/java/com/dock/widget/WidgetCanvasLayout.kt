@@ -101,6 +101,17 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
     /** Called after every layout / commit with the items' pixel rects. */
     var onItemsLaidOut: (() -> Unit)? = null
 
+    /**
+     * Fired when a USER action (drag drop, resize drop, align) committed a
+     * new rect to prefs. Not fired for corrections made while applying the
+     * stored layout (applyPositions resolves and persists those itself).
+     * Edit dock uses it to record an undo step.
+     */
+    var onLayoutCommitted: (() -> Unit)? = null
+
+    /** True while applyPositions runs (re-deriving from prefs, not a user edit). */
+    private var applyingLayout = false
+
     /** Register a static item and its first-run rects (portrait, landscape). */
     fun registerItem(view: View, rectKey: String, defaults: Pair<FloatArray, FloatArray>) {
         itemRectKeys[view] = rectKey
@@ -411,6 +422,16 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     /** Apply persisted (or seeded/auto-placed) rects to every child. */
     fun applyPositions() {
+        if (applyingLayout) return
+        applyingLayout = true
+        try {
+            applyPositionsInner()
+        } finally {
+            applyingLayout = false
+        }
+    }
+
+    private fun applyPositionsInner() {
         // Edit dock's canvas gets its first layout pass before EditorScreen's
         // LaunchedEffect calls init(): with no binding the orientation suffix
         // falls back to "_p" and the min-size pass uses THIS box's height, so
@@ -671,6 +692,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
         }
         // Sizes derive from rects, so a resize/move of an item re-derives them.
         onItemsLaidOut?.invoke()
+        if (!applyingLayout) onLayoutCommitted?.invoke()
     }
 
     /** Outcome of [alignSelected]: it moved, it was already there, or no room. */
@@ -736,6 +758,7 @@ class WidgetCanvasLayout(context: Context, attrs: AttributeSet?) : FrameLayout(c
             if (slot >= 0) manager.persistSlotRectFor(this, slot, nx, ny, nw, nh)
         }
         onItemsLaidOut?.invoke()
+        onLayoutCommitted?.invoke()
         invalidate()
         return AlignOutcome.MOVED
     }

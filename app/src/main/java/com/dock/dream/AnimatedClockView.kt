@@ -127,6 +127,18 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         }
 
     /**
+     * Glyph zoom for the BUBBLE style: its run is laid out from the box
+     * itself (not from clockSize), so the size slider zooms it through this
+     * field instead. 1 = fitted to the box, >1 = bigger than the box.
+     */
+    var bubbleZoom: Float = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /**
      * Spacing between glyphs as a percent of the clock size — the form the
      * settings store it in ([clock_digit_spacing]). Writing it re-derives the
      * pixel spacing from the current size.
@@ -791,7 +803,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         val cols = digitColors ?: bubbleDigitColors
         val perDigit = cols != null && cols.size >= 5
 
-        var base = minOf(width / 4.6f, height * 0.55f)
+        var base = minOf(width / 4.6f, height * 0.55f) * bubbleZoom
         var sumW = 0f
         for (i in 0 until n) {
             val look = bfLooks[bfSlots[i]]
@@ -823,7 +835,9 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
         // wrap_content gives the view the box it asked for, but a parent with
         // an EXACTLY width (or an unusually wide run) can be narrower: shrink
         // proportionally instead of overflowing.
-        if (total > width) {
+        // Only shrink to the width when fitting (zoom <= 1): above 100% the
+        // run is meant to be bigger than its box and overflows both sides.
+        if (total > width && bubbleZoom <= 1f) {
             val k = width / total
             base *= k
             for (i in 0 until n) bfWidths[i] *= k

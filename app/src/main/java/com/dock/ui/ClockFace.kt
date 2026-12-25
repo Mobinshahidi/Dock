@@ -319,73 +319,53 @@ object MainItems {
         }
     }
 
-    /** First-run box height of an item in one orientation. */
-    private fun baseHeight(key: String, landscape: Boolean): Float =
-        if (landscape) rects(key).second[3] else rects(key).first[3]
-
     /**
-     * The item's current box height as a percentage of its first-run box, for
-     * the Clock settings size sliders. Reads the rect for the phone's current
-     * orientation (the same `_p` / `_l` keys Edit dock and the dream use).
+     * Glyph zoom inside the item's own box, as a percentage of the fitted
+     * size (100 = the glyph fills the box exactly as fitted). The BOX itself
+     * is only ever changed by dragging/resizing it in Edit dock — the size
+     * sliders zoom the glyph inside the box, they never resize the box.
+     * One value per item, shared by both orientations.
      */
-    fun sizePercent(prefs: SharedPreferences, key: String, landscape: Boolean): Int {
-        val suffix = if (landscape) "_l" else "_p"
-        val raw = prefs.getString(key + suffix, null) ?: return 100
-        val h = raw.split(",").getOrNull(3)?.trim()?.toFloatOrNull() ?: return 100
-        val base = baseHeight(key, landscape)
-        if (base <= 0f) return 100
-        return (h / base * 100f).roundToInt().coerceIn(SIZE_MIN_PCT, SIZE_MAX_PCT)
-    }
+    const val SCALE_MIN_PCT = 40
+    const val SCALE_MAX_PCT = 200
+    const val SCALE_DEFAULT_PCT = 100
 
-    /**
-     * Size slider: scale [key]'s box about its centre so its height becomes
-     * [pct]% of the first-run box (width keeps its aspect). Writes the rect
-     * for the given orientation only — the layout is per orientation.
-     */
-    fun setSizePercent(
-        prefs: SharedPreferences,
-        key: String,
-        landscape: Boolean,
-        pct: Int,
-    ) {
-        val suffix = if (landscape) "_l" else "_p"
-        val raw = prefs.getString(key + suffix, null) ?: return
-        val parts = raw.split(",").mapNotNull { it.trim().toFloatOrNull() }
-        if (parts.size != 4) return
-        val (x, y, w, h) = parts
-        if (h <= 0f || w <= 0f) return
-        val nh = (baseHeight(key, landscape) * pct / 100f).coerceIn(MIN_FRAC, 1f)
-        val f = nh / h
-        val nw = (w * f).coerceIn(MIN_FRAC, 1f)
-        val cx = x + w / 2f
-        val cy = y + h / 2f
-        val nx = (cx - nw / 2f).coerceIn(0f, 1f - nw)
-        val ny = (cy - nh / 2f).coerceIn(0f, 1f - nh)
-        prefs.edit().putString(
-            key + suffix,
-            "%.4f,%.4f,%.4f,%.4f".format(java.util.Locale.ROOT, nx, ny, nw, nh),
-        ).apply()
-    }
+    fun scalePercent(prefs: SharedPreferences, key: String): Int =
+        prefs.getInt(key + "_scale", SCALE_DEFAULT_PCT)
+            .coerceIn(SCALE_MIN_PCT, SCALE_MAX_PCT)
 
-    const val SIZE_MIN_PCT = 40
-    const val SIZE_MAX_PCT = 200
-    private const val MIN_FRAC = 0.02f
+    fun setScalePercent(prefs: SharedPreferences, key: String, pct: Int) {
+        prefs.edit()
+            .putInt(key + "_scale", pct.coerceIn(SCALE_MIN_PCT, SCALE_MAX_PCT))
+            .apply()
+    }
 
     /**
      * Derive every item's rendered size from its canvas rect. Items whose
      * rect is missing (hidden date, switched-off battery) are simply skipped.
      */
     fun applySizes(
+        prefs: SharedPreferences,
         canvas: WidgetCanvasLayout,
         clock: AnimatedClockView?,
         date: TextClock?,
         batteryStatus: TextView?,
         batteryIcon: BatteryIconView?,
     ) {
+        // Zoomed glyphs (dial > 100%) deliberately draw past their box, so
+        // the canvas must not clip children to their own bounds.
+        if (canvas.clipChildren) canvas.clipChildren = false
+
+        val clockZoom = scalePercent(prefs, CLOCK) / 100f
         canvas.itemRectPx(CLOCK)?.let { r ->
             val c = clock ?: return@let
             if (r.width() > 0f && r.height() > 0f) {
-                c.clockSize = c.fitToBox(r.width().toInt(), r.height().toInt())
+                val fit = c.fitToBox(r.width().toInt(), r.height().toInt())
+                // Bubble derives its run from the box itself each draw, so it
+                // zooms through its own field; every other style scales from
+                // clockSize (glow, stroke, effects all follow it).
+                c.bubbleZoom = clockZoom
+                c.clockSize = if (c.clockStyle == AnimatedClockView.ClockStyle.BUBBLE) fit else fit * clockZoom
             }
         }
 
@@ -402,9 +382,15 @@ object MainItems {
             val fm = p.fontMetrics
             val relH = (fm.descent - fm.ascent + fm.leading).takeIf { it > 0f } ?: 1.2f
             val relW = p.measureText(text).takeIf { it > 0f } ?: 1f
+            val zoom = scalePercent(prefs, DATE) / 100f
             val size = minOf(r.height() / relH, r.width() / relW).coerceAtLeast(1f)
             d.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
             if (d.gravity != Gravity.CENTER) d.gravity = Gravity.CENTER
+            // Zoom the fitted text about its centre (view scale, not a bigger
+            // text size: the view is the box, a bigger text size would reflow
+            // / ellipsize instead of zooming).
+            if (d.scaleX != zoom) d.scaleX = zoom
+            if (d.scaleY != zoom) d.scaleY = zoom
         }
 
         // BATTERY: icon + gap + "100%" as ONE row that scales uniformly to fit
@@ -429,8 +415,13 @@ object MainItems {
             val iconRelW = 20f / 12f
             val gapRel = 0.4f
             val relRowW = iconRelW + gapRel + relTextW
+            val zoom = scalePercent(prefs, BATTERY) / 100f
             val size = minOf(r.height() / relLineH, r.width() / relRowW).coerceAtLeast(1f)
             txt?.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            (txt?.parent as? View)?.let { row ->
+                if (row.scaleX != zoom) row.scaleX = zoom
+                if (row.scaleY != zoom) row.scaleY = zoom
+            }
             val iconH = size.roundToInt().coerceAtLeast(1)
             val iconW = (iconH * iconRelW).roundToInt().coerceAtLeast(1)
             batteryIcon?.let { icon ->

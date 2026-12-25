@@ -46,7 +46,7 @@ class MainPage(context: Context, private val isLandscape: Boolean) : DreamPage {
         canvas.registerItem(dateDisplay, MainItems.DATE, MainItems.rects(MainItems.DATE))
         canvas.registerItem(batteryRow, MainItems.BATTERY, MainItems.rects(MainItems.BATTERY))
         canvas.onItemsLaidOut = {
-            MainItems.applySizes(canvas, clockDisplay, dateDisplay, batteryStatus, batteryIcon)
+            MainItems.applySizes(prefs, canvas, clockDisplay, dateDisplay, batteryStatus, batteryIcon)
         }
     }
 

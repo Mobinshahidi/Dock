@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +109,36 @@ private fun AlignRow(
                 Text(label, style = DockType.labelMd, color = Dock.Mid)
             }
         }
+    }
+}
+
+/** Undo history for one (page, orientation) context; 8 steps each way. */
+private class LayoutHistory {
+    val undo = ArrayDeque<String>()
+    val redo = ArrayDeque<String>()
+    var last: String? = null
+}
+
+private const val HISTORY_LIMIT = 8
+
+/** Undo / redo round button; the arrow is the bundled restart_alt glyph, mirrored for undo. */
+@Composable
+private fun HistoryButton(redo: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Dock.Panel.copy(alpha = 0.92f))
+            .border(1.dp, Dock.Rule, CircleShape)
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        SymbolsIcon(
+            "restart_alt",
+            size = 18.dp,
+            color = if (enabled) Dock.Ink else Dock.Mid.copy(alpha = 0.35f),
+            modifier = if (redo) Modifier else Modifier.graphicsLayer { scaleX = -1f },
+        )
     }
 }
 
@@ -211,6 +242,92 @@ fun EditorScreen(nav: NavHostController) {
 
     var canvasRef by remember { mutableStateOf<WidgetCanvasLayout?>(null) }
 
+    // ---- Undo / redo (up to 8 steps each way per page + orientation) ----
+    // A snapshot is the rect of every child that can move on this canvas
+    // (the Main page's clock/date/battery items, then the four slots). The
+    // canvas fires recordCommit after a successful drag drop, resize drop or
+    // align; applying a snapshot writes the rects back and re-lays the rail.
+    val histories = remember { HashMap<String, LayoutHistory>() }
+    var historyTick by remember { mutableStateOf(0) }
+
+    fun historyKeyNow(): String =
+        selectedPageId + (if (surfaceLandscape) "_l" else "_p")
+
+    fun layoutSnapshot(): String {
+        val rail = canvasRef ?: return ""
+        val sb = StringBuilder()
+        fun fmt(r: FloatArray?): String =
+            if (r == null) "-" else r.joinToString(",") {
+                String.format(java.util.Locale.ROOT, "%.4f", it)
+            }
+        if (selectedPageId == PagesPrefs.ID_MAIN) {
+            for (k in MainItems.ALL) {
+                sb.append(k).append('=').append(fmt(hostManager.readItemRectFor(rail, k))).append('\n')
+            }
+        }
+        for (slot in 0 until 4) {
+            sb.append("slot").append(slot).append('=')
+                .append(fmt(hostManager.readSlotRectFor(rail, slot))).append('\n')
+        }
+        return sb.toString()
+    }
+
+    fun applySnapshot(snap: String) {
+        val rail = canvasRef ?: return
+        for (line in snap.lineSequence()) {
+            val i = line.indexOf('=')
+            if (i <= 0) continue
+            val key = line.substring(0, i)
+            val v = line.substring(i + 1)
+            if (v == "-") continue
+            val p = v.split(",").mapNotNull { it.trim().toFloatOrNull() }
+            if (p.size != 4) continue
+            if (key.startsWith("slot")) {
+                val slot = key.removePrefix("slot").toIntOrNull() ?: continue
+                hostManager.persistSlotRectFor(rail, slot, p[0], p[1], p[2], p[3])
+            } else {
+                hostManager.persistItemRectFor(rail, key, p[0], p[1], p[2], p[3])
+            }
+        }
+        rail.reapply()
+    }
+
+    fun recordCommit() {
+        val h = histories.getOrPut(historyKeyNow()) { LayoutHistory() }
+        val now = layoutSnapshot()
+        val prev = h.last
+        if (prev == null) {
+            h.last = now
+            return
+        }
+        if (prev == now) return
+        h.undo.addLast(prev)
+        while (h.undo.size > HISTORY_LIMIT) h.undo.removeFirst()
+        h.redo.clear()
+        h.last = now
+        historyTick++
+    }
+
+    fun undoLayout() {
+        val rail = canvasRef ?: return
+        val h = histories[historyKeyNow()] ?: return
+        val prev = h.undo.removeLastOrNull() ?: return
+        h.last?.let { h.redo.addLast(it) }
+        h.last = prev
+        applySnapshot(prev)
+        historyTick++
+    }
+
+    fun redoLayout() {
+        val rail = canvasRef ?: return
+        val h = histories[historyKeyNow()] ?: return
+        val next = h.redo.removeLastOrNull() ?: return
+        h.last?.let { h.undo.addLast(it) }
+        h.last = next
+        applySnapshot(next)
+        historyTick++
+    }
+
     // The photo background belongs to the Main page: the view factory inits
     // it (the factory owns the views), these two effects run the cycle.
     val editorSlideshow = remember { mutableStateOf<PhotoSlideshowManager?>(null) }
@@ -239,6 +356,9 @@ fun EditorScreen(nav: NavHostController) {
             hostManager.stop()
             hostManager.init(it, surfaceLandscape, editingSurface = true, pageNum = pageNum)
             hostManager.start()
+            // Baseline for the undo history of this page + orientation (the
+            // init above may already have corrected the stored layout).
+            histories.getOrPut(historyKeyNow()) { LayoutHistory() }.last = layoutSnapshot()
         }
     }
 
@@ -519,7 +639,7 @@ fun EditorScreen(nav: NavHostController) {
                             editorSlideshow.value = bgManager
                             canvas.onItemsLaidOut = {
                                 MainItems.applySizes(
-                                    canvas, clock, date, batteryStatus, batteryIcon,
+                                    scopePrefs, canvas, clock, date, batteryStatus, batteryIcon,
                                 )
                             }
                         } else {
@@ -530,6 +650,7 @@ fun EditorScreen(nav: NavHostController) {
                         canvas.onAddRequest = { nav.navigate(pickerRoute) }
                         canvas.onSelectionChanged = { selectedChild = it }
                         canvas.onInteraction = { interacting = it }
+                        canvas.onLayoutCommitted = { recordCommit() }
                         canvasRef = canvas
                         host
                     },
@@ -643,6 +764,26 @@ fun EditorScreen(nav: NavHostController) {
                             )
                         }
                     }
+                }
+            }
+
+            // Undo / redo: floating pair at the canvas' top-left (hidden in
+            // zen). Disabled at 35% when there is nothing to go back/forward to.
+            if (!zen) {
+                val undoDepth = remember(historyTick, historyKeyNow()) {
+                    histories[historyKeyNow()]?.undo?.size ?: 0
+                }
+                val redoDepth = remember(historyTick, historyKeyNow()) {
+                    histories[historyKeyNow()]?.redo?.size ?: 0
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HistoryButton(redo = false, enabled = undoDepth > 0) { undoLayout() }
+                    HistoryButton(redo = true, enabled = redoDepth > 0) { redoLayout() }
                 }
             }
 
