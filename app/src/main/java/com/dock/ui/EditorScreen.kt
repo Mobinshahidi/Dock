@@ -276,7 +276,16 @@ fun EditorScreen(nav: NavHostController) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        if (!zen) {
+        // Zen animates: the whole chrome (top bar + page row) grows / shrinks
+        // vertically with a fade, so the canvas visibly gains the space
+        // instead of the bars disappearing in one frame.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !zen,
+            enter = androidx.compose.animation.expandVertically(tween(240)) +
+                androidx.compose.animation.fadeIn(tween(200)),
+            exit = androidx.compose.animation.shrinkVertically(tween(240)) +
+                androidx.compose.animation.fadeOut(tween(160)),
+        ) {
         // ---- Top bar ----
         // Compact (designing landscape, or the phone held landscape): ONE row
         // carries back, page chips, orientation and add — the canvas gets the
@@ -629,14 +638,17 @@ fun EditorScreen(nav: NavHostController) {
             }
 
             // Zen exit: the only control left on screen while zen is on.
-            if (zen) {
-                CircleIconButton(
-                    "visibility",
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp),
-                    iconColor = Dock.Ink,
-                ) { zen = false }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = zen,
+                enter = fadeIn(tween(220)) +
+                    androidx.compose.animation.scaleIn(initialScale = 0.8f, animationSpec = tween(220)),
+                exit = fadeOut(tween(140)) +
+                    androidx.compose.animation.scaleOut(targetScale = 0.8f, animationSpec = tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            ) {
+                CircleIconButton("visibility", iconColor = Dock.Ink) { zen = false }
             }
         }
 

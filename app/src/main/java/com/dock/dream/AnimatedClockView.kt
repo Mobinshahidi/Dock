@@ -309,6 +309,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
     private val bfChars = CharArray(4)
     private val bfSlots = IntArray(4)
     private val bfWidths = FloatArray(4)
+    private val bfInks = FloatArray(4)
 
     init {
         BubbleFaces.init(context)
@@ -807,6 +808,7 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             val inkW = tb.width() * look.sx
             val advW = digitPaint.measureText(bfChars[i].toString()) * look.sx
             bfWidths[i] = maxOf(inkW, advW) + base * 0.06f
+            bfInks[i] = inkW
             sumW += bfWidths[i]
         }
         // R10-2: the spacing control is a percentage of the clock size, and
@@ -830,7 +832,13 @@ class AnimatedClockView(context: Context, attrs: AttributeSet?) : View(context, 
             total = width.toFloat()
         }
 
-        var x = (width - total) / 2f
+        // Exact ink centring: each glyph's ink is centred in its (wider) slot,
+        // so the run's ink edges sit inside the slot edges by a padding that
+        // differs for the first and last glyph. Shift x0 by that half
+        // difference so the INK block — not the slot boxes — is centred.
+        val leftPad = (bfWidths[0] - bfInks[0]) / 2f
+        val rightPad = (bfWidths[n - 1] - bfInks[n - 1]) / 2f
+        var x = (width - total + rightPad - leftPad) / 2f
         for (i in 0 until n) {
             val slot = bfSlots[i]
             // Colour index differs from the look slot: colours are
