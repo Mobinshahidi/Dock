@@ -776,9 +776,11 @@ fun EditorScreen(nav: NavHostController) {
                 val redoDepth = remember(historyTick, historyKeyNow()) {
                     histories[historyKeyNow()]?.redo?.size ?: 0
                 }
+                // Top-END, not top-start: the canvas' add-widget placeholder
+                // sits at the top-left.
                 Row(
                     Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopEnd)
                         .padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
