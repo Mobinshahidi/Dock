@@ -137,7 +137,9 @@ private fun HistoryButton(redo: Boolean, enabled: Boolean, onClick: () -> Unit) 
             "restart_alt",
             size = 18.dp,
             color = if (enabled) Dock.Ink else Dock.Mid.copy(alpha = 0.35f),
-            modifier = if (redo) Modifier else Modifier.graphicsLayer { scaleX = -1f },
+            // The bundled restart_alt glyph turns counter-clockwise (arrow at
+            // top-left) = undo; redo is the same glyph mirrored.
+            modifier = if (redo) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
         )
     }
 }
